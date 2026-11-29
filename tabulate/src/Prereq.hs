@@ -43,11 +43,13 @@ codesIn s = nub (scan Nothing (map strip (words (map sep s))))
     scan _ (a : b : rest)
       | isSubject a, isNumber' b = (a ++ " " ++ b) : scan (Just a) rest
     scan (Just subj) ("or" : b : rest)
-      | isNumber' b, all (\c -> isDigit c || isAlpha c) b, isDigit (head b) = (subj ++ " " ++ b) : scan (Just subj) rest
+      | isNumber' b, all (\c -> isDigit c || isAlpha c) b, any isDigit (take 1 b) = (subj ++ " " ++ b) : scan (Just subj) rest
     scan subj (_ : rest) = scan subj rest
     scan _ [] = []
     isSubject w = length w >= 2 && length w <= 5 && all (\c -> isUpper c || c == '_') w
-    isNumber' w = not (null w) && (isDigit (head w) || (head w == 'C' && length w > 1 && isDigit (w !! 1))) && all (\c -> isDigit c || isAlpha c) w
+    isNumber' w = startsLikeNumber w && all (\c -> isDigit c || isAlpha c) w
+    startsLikeNumber (c : cs) = isDigit c || (c == 'C' && any isDigit (take 1 cs))
+    startsLikeNumber [] = False
 
 -- | Status given codes held (completed, or planned in an earlier term).
 prereqStatus :: S.Set String -> String -> PrereqStatus

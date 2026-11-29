@@ -180,7 +180,7 @@ riverGraph r = (bars ++ pending ++ classes, links)
     pcols = [q | q <- [1 .. n], pendingUnits q > 0]
     uspan = case pcols of
       [] -> []
-      _ -> [head pcols + 1 .. last pcols + 1]
+      p : _ -> [p + 1 .. maximum pcols + 1]
     bid q = "B:" ++ show q
     uid q = "U:" ++ show q
     cid q c = "C:" ++ show q ++ ":" ++ c

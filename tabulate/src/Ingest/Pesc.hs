@@ -14,7 +14,7 @@ module Ingest.Pesc
   , decStr
   ) where
 
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe)
 import Data.Time (defaultTimeLocale, formatTime, getZonedTime)
 import System.Exit (ExitCode (..))
 import System.Process (readProcessWithExitCode)
@@ -61,7 +61,7 @@ data PescDoc = PescDoc
 
 -- | Shortest exact decimal for a rational with a terminating expansion: 5 -> "5", 47/20 -> "2.35".
 decStr :: Rational -> String
-decStr r = head ([fmt n | n <- [0 .. 12 :: Int], isInt (r * 10 ^ n)] ++ [show (fromRational r :: Double)])
+decStr r = fromMaybe (show (fromRational r :: Double)) (listToMaybe [fmt n | n <- [0 .. 12 :: Int], isInt (r * 10 ^ n)])
   where
     isInt x = x == fromInteger (round x)
     fmt 0 = show (round r :: Integer)

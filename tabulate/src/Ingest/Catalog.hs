@@ -40,7 +40,7 @@ pageLines page =
 isCode :: String -> Bool
 isCode s = case words s of
   [subj, num] -> subject subj && number num
-  [a, b, num] -> subject a && length b == 1 && isUpper (head b) && number num
+  [a, [b], num] -> subject a && isUpper b && number num
   _ -> False
   where
     subject w = not (null w) && all isUpper w

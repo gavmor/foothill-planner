@@ -75,11 +75,13 @@ sankeyJsonTests = testGroup "Sankey JSON"
       assertEqual "value" (Number 3) (field "value" l0)
   , testCase "annotations are tagged text or rect" $ do
       d <- doc
-      let [t, r] = items (field "annotations" d)
-      assertEqual "kind t" (String "text") (field "kind" t)
-      assertEqual "text" (String "Title") (field "text" t)
-      assertEqual "bold" (Bool True) (field "bold" t)
-      assertEqual "anchor" (String "start") (field "anchor" t)
-      assertEqual "kind r" (String "rect") (field "kind" r)
-      assertEqual "rect fill" (String "#1d2733") (field "fill" r)
+      case items (field "annotations" d) of
+        [t, r] -> do
+          assertEqual "kind t" (String "text") (field "kind" t)
+          assertEqual "text" (String "Title") (field "text" t)
+          assertEqual "bold" (Bool True) (field "bold" t)
+          assertEqual "anchor" (String "start") (field "anchor" t)
+          assertEqual "kind r" (String "rect") (field "kind" r)
+          assertEqual "rect fill" (String "#1d2733") (field "fill" r)
+        other -> assertFailure ("expected a text and a rect, got " ++ show (length other) ++ " annotations")
   ]
