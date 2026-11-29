@@ -5,6 +5,7 @@
 -- and it is only stated when enough of them agree that there is something to go on.
 module Capacity
   ( TermLoad (..)
+  , Gpa (..)
   , Rules (..)
   , Capacity (..)
   , defaultRules
@@ -25,8 +26,16 @@ data TermLoad = TermLoad
   , tlAttempted :: Rational        -- ^ units taken, not counting classes dropped with a W
   , tlEarned :: Rational
   , tlWithdrawn :: Int             -- ^ classes dropped with a W
-  , tlGpa :: Maybe Rational        -- ^ over graded units; Nothing when none were graded
+  , tlGpa :: Gpa
   } deriving (Show, Eq)
+
+-- | What a quarter's grades come to. Three cases that must not be confused: nothing graded to average,
+-- an average, and grades that could not be turned into points (so no average can be trusted).
+data Gpa
+  = NoGradedUnits
+  | Gpa Rational
+  | Unknown String                 -- ^ the first grade that has no points
+  deriving (Show, Eq)
 
 data Rules = Rules
   { rlCompletion :: Rational       -- ^ share of attempted units that must be earned
@@ -57,10 +66,10 @@ loads = map one . trTerms
            (length (filter ((== "W") . cGrade) cs)) (gradedGpa (filter ((> 0) . gpaUnits) cs))
 
     -- quality points as printed, or else from the letter grade (Foothill's record prints none)
-    gradedGpa cs = do
-      pts <- sum <$> traverse points cs
-      let u = sum (map gpaUnits cs)
-      if u == 0 then Nothing else Just (pts / u)
+    gradedGpa [] = NoGradedUnits
+    gradedGpa cs = case [c | c <- cs, points c == Nothing] of
+      c : _ -> Unknown (cGrade c)
+      [] -> Gpa (sum [p | Just p <- map points cs] / sum (map gpaUnits cs))
     points c = case cPoints c of
       Just p -> Just p
       Nothing -> (* cAttempted c) <$> lookup (cGrade c) gradePoints
@@ -73,7 +82,11 @@ wentWell r l =
   tlAttempted l > 0
     && tlEarned l >= rlCompletion r * tlAttempted l
     && tlWithdrawn l == 0
-    && maybe True (>= rlGpa r) (tlGpa l)
+    && gpaOk (tlGpa l)
+  where
+    gpaOk NoGradedUnits = True
+    gpaOk (Gpa g) = g >= rlGpa r
+    gpaOk (Unknown _) = False
 
 estimateCapacity :: Rules -> [TermLoad] -> Capacity
 estimateCapacity r ls
