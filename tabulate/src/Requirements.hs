@@ -1,0 +1,132 @@
+{-# LANGUAGE OverloadedStrings #-}
+-- | Requirement slots (from the Degree Works audit), user preferences, and UCSC-credit assumptions.
+module Requirements
+  ( Slot (..)
+  , Prefs (..)
+  , Assumption (..)
+  , toSlotValue
+  , loadSlots
+  , loadPrefs
+  , parsePrefs
+  , loadAssumptions
+  ) where
+
+import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeFileStrict, object, withObject, (.:), (.:?), (.!=), (.=), Value)
+import Data.List (intercalate)
+import qualified Data.Map.Strict as M
+import Data.Maybe (fromMaybe, isJust)
+import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
+import qualified Toml
+import Toml.Schema (FromValue (..), Result (..), optKey, parseTableFromValue, reqKey)
+
+data Slot = Slot
+  { slId        :: String
+  , slLabel     :: String
+  , slGroup     :: String     -- writing | math | theatre | ge | growth
+  , slCount     :: Int
+  , slDistinct  :: Bool       -- count>1 must come from different subjects
+  , slCodes     :: [String]
+  , slWeight    :: Maybe Double  -- only goal slots carry their own weight
+  } deriving (Show, Eq)
+
+newtype SlotFile = SlotFile [Slot]
+
+-- | The JSON shape the ingesters write (no weight; weights live in preferences).
+toSlotValue :: Slot -> Value
+toSlotValue s = object
+  [ "id" .= slId s, "label" .= slLabel s, "group" .= slGroup s, "count" .= slCount s
+  , "distinct_subjects" .= slDistinct s, "codes" .= slCodes s ]
+
+instance ToJSON Slot where
+  toJSON = toSlotValue
+
+instance FromJSON SlotFile where
+  parseJSON = withObject "requirements" $ \o -> SlotFile <$> o .: "slots"
+
+instance FromJSON Slot where
+  parseJSON = withObject "slot" $ \o ->
+    Slot <$> o .: "id"
+         <*> o .:? "label" .!= ""
+         <*> o .: "group"
+         <*> o .:? "count" .!= 1
+         <*> o .:? "distinct_subjects" .!= False
+         <*> o .: "codes"
+         <*> o .:? "weight"
+
+data Prefs = Prefs
+  { pMaxUnits   :: Double
+  , pWeights    :: [(String, Double)]
+  , pUnitCost   :: Double      -- per unit taken: with weights tied, fewer units win
+  , pCourseCost :: Double      -- per class taken: with weights tied, fewer classes win
+  , pGoalSlots  :: [Slot]
+  , pDoubleCount :: Bool       -- may one course fill a GE slot and a major slot at once?
+  , pCapFixed   :: Bool        -- is the cap set in preferences? if not, it comes from the academic record
+  } deriving (Show, Eq)
+
+instance FromValue Prefs where
+  fromValue = parseTableFromValue $ do
+    mu <- optKey "max_units_per_term"
+    ws <- reqKey "weights"
+    uc <- fromMaybe 0.01 <$> optKey "unit_cost"
+    cc <- fromMaybe 0.01 <$> optKey "course_cost"
+    gs <- fromMaybe [] <$> optKey "goal_slots"
+    dc <- fromMaybe True <$> optKey "double_count_ge_and_major"
+    pure (Prefs (fromMaybe 12 mu) (M.toList (ws :: M.Map String Double)) uc cc gs dc (isJust (mu :: Maybe Double)))
+
+instance FromValue Slot where
+  fromValue = parseTableFromValue $
+    Slot <$> reqKey "id"
+         <*> (fromMaybe "" <$> optKey "label")
+         <*> reqKey "group"
+         <*> (fromMaybe 1 <$> optKey "count")
+         <*> (fromMaybe False <$> optKey "distinct_subjects")
+         <*> reqKey "codes"
+         <*> optKey "weight"
+
+data Assumption = Assumption
+  { asUcsc       :: String       -- "WRIT 2"
+  , asTes        :: String       -- the same course as Foothill's TES prints it: "WRITING PROGRAM 2"
+  , asNote       :: String
+  , asSlots      :: [String]
+  , asEquivalent :: [String]     -- Foothill course codes treated as completed for prerequisites
+  } deriving (Show, Eq)
+
+newtype AssFile = AssFile [Assumption]
+
+instance FromValue AssFile where
+  fromValue = parseTableFromValue (AssFile <$> reqKey "assumptions")
+
+instance FromValue Assumption where
+  fromValue = parseTableFromValue $
+    Assumption <$> reqKey "ucsc"
+               <*> (fromMaybe "" <$> optKey "tes")
+               <*> (fromMaybe "" <$> optKey "note")
+               <*> (fromMaybe [] <$> optKey "grants_slots")
+               <*> (fromMaybe [] <$> optKey "equivalent_to")
+
+load :: FromJSON a => FilePath -> IO a
+load f = eitherDecodeFileStrict f >>= either (\e -> fail (f ++ ": " ++ e)) pure
+
+-- | Hand-edited configuration is TOML (comments allowed); generated data stays JSON.
+loadToml :: FromValue a => FilePath -> IO a
+loadToml f = do
+  txt <- TIO.readFile f
+  case Toml.decode txt of
+    Success _ x -> pure x
+    Failure es -> fail (f ++ ": " ++ intercalate "; " es)
+
+loadSlots :: FilePath -> IO [Slot]
+loadSlots f = (\(SlotFile s) -> s) <$> load f
+
+loadPrefs :: FilePath -> IO Prefs
+loadPrefs = loadToml
+
+-- | Preferences from TOML text.
+parsePrefs :: String -> Either String Prefs
+parsePrefs src = case Toml.decode (T.pack src) of
+  Success _ x -> Right x
+  Failure es -> Left (intercalate "; " es)
+
+loadAssumptions :: FilePath -> IO [Assumption]
+loadAssumptions f = (\(AssFile a) -> a) <$> loadToml f

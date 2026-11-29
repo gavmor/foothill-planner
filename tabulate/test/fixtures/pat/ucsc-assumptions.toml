@@ -1,0 +1,22 @@
+# Fictional student: the same three UCSC courses the real planner's assumptions name.
+
+[[assumptions]]
+ucsc = "KRSG 80A"
+tes = "KRESGE COLLEGE 80A"
+grants_slots = ["1A"]
+equivalent_to = ["ENGL C1000"]
+note = "fixture"
+
+[[assumptions]]
+ucsc = "WRIT 2"
+tes = "WRITING PROGRAM 2"
+grants_slots = ["1B"]
+equivalent_to = ["ENGL C1001"]
+note = "fixture"
+
+[[assumptions]]
+ucsc = "PHIL 9"
+tes = "PHILOSOPHY 9"
+grants_slots = []
+equivalent_to = ["PHIL 7"]
+note = "fixture"

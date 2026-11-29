@@ -1,0 +1,21 @@
+<?xml version='1.0' ?>
+<ColTrn:CollegeTranscript xmlns:ColTrn="urn:org:pesc:message:CollegeTranscript:v1.8.0">
+  <TransmissionData>
+    <Source><Organization><OrganizationName>University of California, Santa Cruz (fictional student Pat Example)</OrganizationName></Organization></Source>
+  </TransmissionData>
+  <Student>
+    <AcademicRecord>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Fall 2009</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>C</CourseAcademicGrade><CourseQualityPointsEarned>10</CourseQualityPointsEarned><CourseSubjectAbbreviation>KRSG</CourseSubjectAbbreviation><CourseNumber>80A</CourseNumber><CourseTitle>UD:Power&amp;Represnt</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseQualityPointsEarned>16.5</CourseQualityPointsEarned><CourseSubjectAbbreviation>WRIT</CourseSubjectAbbreviation><CourseNumber>2</CourseNumber><CourseTitle>Rhetoric &amp; Inquiry</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseQualityPointsEarned>15</CourseQualityPointsEarned><CourseSubjectAbbreviation>PHIL</CourseSubjectAbbreviation><CourseNumber>9</CourseNumber><CourseTitle>Intro to Philosophy</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Winter 2010</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B-</CourseAcademicGrade><CourseQualityPointsEarned>13.5</CourseQualityPointsEarned><CourseSubjectAbbreviation>EART</CourseSubjectAbbreviation><CourseNumber>7</CourseNumber><CourseTitle>History of Life</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>0</CourseCreditEarned><CourseAcademicGrade>W</CourseAcademicGrade><CourseQualityPointsEarned>0</CourseQualityPointsEarned><CourseSubjectAbbreviation>POLI</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>American Politics</CourseTitle></Course>
+      </AcademicSession>
+    </AcademicRecord>
+  </Student>
+</ColTrn:CollegeTranscript>

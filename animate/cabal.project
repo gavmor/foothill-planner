@@ -1,0 +1,91 @@
+packages: .
+
+with-compiler: ghc-9.10.3
+
+-- Declared patch: group-theory 0.2.2 (latest) caps containers <0.7; GHC 9.10 ships 0.7.
+-- Scoped to that one package/bound; remove when upstream relaxes it.
+allow-newer: group-theory:containers
+
+-- Declared patch: indexed-traversable-instances (via lens <- linear <- linear-massiv) caps tagged <0.9;
+-- the freeze pins tagged 0.9 (needed by tasty 1.5.5). Scoped to that one bound; remove when upstream relaxes it.
+allow-newer: indexed-traversable-instances:tagged
+
+-- Reanimate 1.1.6.0 (the pop video renderer, exe:video) is
+-- maintained against an older GHC. Each relaxation below is scoped to one
+-- package:bound pair, exists because the freeze pins what GHC 9.10.3 ships
+-- (or what the rest of the tree already needs), and should be removed when
+-- upstream relaxes it. Derived by iterating the solver: this is the minimal
+-- set -- dropping any one of them makes `cabal build video` fail to
+-- resolve.
+--
+-- reanimate-svg 0.13.0.1 caps transformers <0.6; GHC 9.10.3 ships 0.6.1.1.
+allow-newer: reanimate-svg:transformers
+-- reanimate-svg 0.13.0.1 caps mtl <2.3; GHC 9.10.3 ships 2.3.1.
+allow-newer: reanimate-svg:mtl
+-- reanimate 1.1.6.0 caps aeson <2. Its only aeson use is withObject/.:/.:?/
+-- decodeFileStrict (Voice, GeoProjection, External), all of which are
+-- unchanged in aeson 2.x, so the cap is stale rather than load-bearing.
+allow-newer: reanimate:aeson
+-- monad-control 1.0.3.1 (via fsnotify) caps transformers-compat <0.8; the
+-- freeze pins 0.8. Scoped to that one bound.
+allow-newer: monad-control:transformers-compat
+-- aeson 2.3.3.0 pins tagged ^>=0.8.7 and semialign 1.4 caps tagged <0.9; the
+-- freeze pins tagged 0.9 (needed by tasty 1.5.5). Same root cause as the
+-- indexed-traversable-instances relaxation above.
+allow-newer: aeson:tagged
+allow-newer: semialign:tagged
+
+-- Not a bounds relaxation but the same class of upstream drift: geojson 4.1.3
+-- (a hard dependency of reanimate's library, via Reanimate.GeoProjection)
+-- declares `validation >=1 && <2.0`, but validation 1.2 dropped the
+-- `Validate` class geojson imports, so geojson fails to COMPILE against
+-- anything newer ("Not in scope: type constructor or class
+-- Validation.Validate"). 1.1.5 is the last version that still exports it.
+-- Remove when geojson catches up.
+constraints: validation < 1.2
+
+-- GHC 9.10.3 + hashable 1.5.1.0 send the simplifier into an inlining loop on
+-- Graphics.SvgTree.Types.Hashable ("Simplifier ticks exhausted ... When
+-- trying UnfoldingDone $fHashableDouble_$chashWithSalt", 533082 ticks at the
+-- default factor of 100). These are the flags GHC's own error message
+-- recommends for breaking such a loop; raising -fsimpl-tick-factor alone just
+-- lets it churn (>20 min and >4 GB resident before we killed it). Scoped to
+-- this one package, and it is an optimiser-budget change, not a semantic one.
+package reanimate-svg
+  ghc-options: -funfolding-case-threshold=1 -funfolding-case-scaling=5 -fsimpl-tick-factor=200
+
+-- =====================================================================
+-- Reanimate itself: the Hackage release does NOT build on GHC 9.10.3.
+--
+-- reanimate-1.1.6.0 (latest on Hackage, 2021) fails to COMPILE against
+-- GHC 9.10.3's own boot libraries. Four errors, from
+-- `cabal build video` with every bound above relaxed:
+--
+--   unix/Detach.hs:11             openFd lost its `Maybe FileMode`
+--                                 argument in unix >= 2.8 (GHC 9.10 ships
+--                                 unix 2.8.7.0).
+--   src/Reanimate/Svg/LineCommand.hs:20
+--                                 Control.Monad.State no longer re-exports
+--                                 `forM` (mtl 2.3; GHC 9.10 ships 2.3.1).
+--   src/Reanimate/Driver/Server.hs:62
+--                                 `serverRequirePong` removed in
+--                                 websockets 0.13.
+--   src/Reanimate/Math/Polygon.hs:125
+--                                 Hashable gained an `Eq` superclass in
+--                                 hashable 1.5; APolygon has no Eq instance.
+--
+-- The first two come from GHC 9.10's boot libraries, so NO version bound,
+-- allow-newer or constraint can fix them: the Hackage release is a dead
+-- end on this compiler. Upstream master already fixes the Polygon one
+-- (1.1.7.0, "Derive Eq for APolygon", never released to Hackage) and
+-- reanimate PR #317 fixes the other three. That PR is still open, so we
+-- pin its head commit. The same patch set is what nixpkgs merged to
+-- unbreak reanimate on GHC 9.10 (NixOS/nixpkgs#475922).
+--
+-- Supply-chain note: this is a third-party fork of an unmaintained
+-- project, pinned by exact commit hash. Replace it with a gavmor fork, a
+-- vendored copy, or a future Hackage release once one exists.
+source-repository-package
+  type:     git
+  location: https://github.com/Ai-Ya-Ya/reanimate.git
+  tag:      5e81ab337f3ff4cbc77af5d6214a890192890cf5

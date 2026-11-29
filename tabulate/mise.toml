@@ -1,0 +1,26 @@
+min_version = "2026.7.0"
+
+# The compiler is the ghcup GHC pinned by cabal.project (`with-compiler: ghc-9.10.3`), not the conda GHC
+# that mise can also install (its gcc has no C++ support, so C++ and Template Haskell packages fail).
+# Same layout as ~/code/tidal-studio/mise.toml: exact tool versions, ghcup's bin dir on PATH.
+[tools]
+ghcup = "0.2.6.2"
+cabal = "3.18.2.0"
+
+[env]
+GHCUP_INSTALL_BASE_PREFIX = "{{env.HOME}}"
+# Your transcripts (foothill.pesc.xml, ucsc.pesc.xml) stay out of this repository; the tests read them from here.
+PLANNER_PRIVATE = "{{env.HOME}}/Documents/diary/Study/Transcripts"
+_.path = ["{{env.HOME}}/.ghcup/bin"]
+
+[tasks.doctor]
+description = "Read-only: is the pinned GHC present? Never installs anything."
+run = "command -v ghc-9.10.3 >/dev/null || { echo 'ghc-9.10.3 missing: run `ghcup install ghc 9.10.3 --set` (see the haskell-toolchain skill)'; exit 1; }; ghc-9.10.3 --version"
+
+[tasks.build]
+description = "Build the library, executables and tests"
+run = "cabal build all --enable-tests"
+
+[tasks.test]
+description = "Run the test suite"
+run = "cabal test"

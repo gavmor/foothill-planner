@@ -1,0 +1,5 @@
+packages: .
+
+-- The conda GHC that mise used to ship (8.10.7) cannot build packages with C++ sources or Template Haskell
+-- (see the haskell-toolchain skill); use the ghcup GHC that ~/code/tidal-studio already pins.
+with-compiler: ghc-9.10.3

@@ -1,0 +1,27 @@
+<?xml version='1.0' ?>
+<ColTrn:CollegeTranscript xmlns:ColTrn="urn:org:pesc:message:CollegeTranscript:v1.8.0">
+  <TransmissionData>
+    <Source><Organization><OrganizationName>Foothill College (fictional student Pat Example)</OrganizationName></Organization></Source>
+  </TransmissionData>
+  <Student>
+    <AcademicRecord>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Fall 2023</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>MATH</CourseSubjectAbbreviation><CourseNumber>48B</CourseNumber><CourseTitle>PRECALCULUS II</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>COMM</CourseSubjectAbbreviation><CourseNumber>4</CourseNumber><CourseTitle>ARGUMENTATION</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>ART</CourseSubjectAbbreviation><CourseNumber>4A</CourseNumber><CourseTitle>HISTORY OF ART</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Winter 2024</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>THTR</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>INTRODUCTION TO THEATRE</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>THTR</CourseSubjectAbbreviation><CourseNumber>20A</CourseNumber><CourseTitle>ACTING I</CourseTitle></Course>
+        <Course><CourseCreditValue>1</CourseCreditValue><CourseCreditEarned>1</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>PHED</CourseSubjectAbbreviation><CourseNumber>45A</CourseNumber><CourseTitle>YOGA</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Spring 2024</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>0</CourseCreditValue><CourseCreditEarned>0</CourseCreditEarned><CourseAcademicGrade>W</CourseAcademicGrade><CourseSubjectAbbreviation>MATH</CourseSubjectAbbreviation><CourseNumber>48C</CourseNumber><CourseTitle>PRECALCULUS III</CourseTitle></Course>
+        <Course><CourseCreditValue>1</CourseCreditValue><CourseCreditEarned>1</CourseCreditEarned><CourseAcademicGrade>P</CourseAcademicGrade><CourseSubjectAbbreviation>PHED</CourseSubjectAbbreviation><CourseNumber>46</CourseNumber><CourseTitle>PILATES</CourseTitle></Course>
+      </AcademicSession>
+    </AcademicRecord>
+  </Student>
+</ColTrn:CollegeTranscript>

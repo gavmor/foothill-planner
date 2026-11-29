@@ -1,0 +1,7 @@
+{"audit_date":"fixture","slots":[
+ {"codes":["ENGL C1000"],"count":1,"distinct_subjects":false,"group":"writing","id":"1A","label":"Area 1A: English Composition"},
+ {"codes":["ENGL C1001"],"count":1,"distinct_subjects":false,"group":"writing","id":"1B","label":"Area 1B: Critical Thinking"},
+ {"codes":["MATH 48C","MATH 1A","STAT C1000"],"count":1,"distinct_subjects":false,"group":"math","id":"2","label":"Area 2: Quantitative Reasoning"},
+ {"codes":["ENGL 5","PHIL 7","HIST 4B"],"count":1,"distinct_subjects":false,"group":"ge","id":"3-hum","label":"Area 3: Humanities"},
+ {"codes":["ANTH 2A","SOC 1","PSYC 1"],"count":1,"distinct_subjects":false,"group":"ge","id":"4","label":"Area 4: Social Sciences"}
+]}

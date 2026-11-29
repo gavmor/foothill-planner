@@ -1,0 +1,23 @@
+min_version = "2026.7.0"
+
+# Same layout as ~/code/tidal-studio/mise.toml and ../tabulate/mise.toml: exact tool versions,
+# ghcup's bin dir on PATH, no ambient GHC.
+[tools]
+ghcup = "0.2.6.2"
+cabal = "3.18.2.0"
+
+[env]
+GHCUP_INSTALL_BASE_PREFIX = "{{env.HOME}}"
+_.path = ["{{env.HOME}}/.ghcup/bin"]
+
+[tasks.doctor]
+description = "Read-only: are the pinned GHC and the renderers reanimate shells out to present?"
+run = "command -v ghc-9.10.3 >/dev/null || { echo 'ghc-9.10.3 missing (see the haskell-toolchain skill)'; exit 1; }; for t in ffmpeg rsvg-convert; do command -v $t >/dev/null || { echo \"$t missing\"; exit 1; }; done; ghc-9.10.3 --version"
+
+[tasks.build]
+description = "Build the library, executable and tests"
+run = "cabal build all --enable-tests"
+
+[tasks.test]
+description = "Run the test suite"
+run = "cabal test"

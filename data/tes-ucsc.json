@@ -1,0 +1,31 @@
+{
+"sending": "UNIVERSITY OF CALIFORNIA-SANTA CRUZ",
+"receiving": "FOOTHILL COLLEGE",
+"source_url": "https://tes.collegesource.com/publicview/TES_publicview01.aspx?rid=79bb858e-3a97-42ca-b472-af6564c5a668&aid=cd2623cc-364a-4d83-a230-f9db155a60ce",
+"saved": "Fri, 27 Nov 2026 23:04:31 GMT",
+"equivalencies": [
+{"foothill":[{"code":"MATH 10","credits":5,"title":"ELEMENTARY STATISTICS"}],"transfer":[{"code":"AMS 5","credits":5,"title":"STATISTICS"}]},
+{"foothill":[{"code":"ANTH 1","credits":4,"title":"INTRODUCTION TO PHYSICAL ANTHROPOLOGY"}],"transfer":[{"code":"ANTH 1","credits":5,"title":"INTRODUCTION TO BIOLOGICAL ANTHROPOLOGY"}]},
+{"begin":"2017-01-01","foothill":[{"code":"C S 1A","credits":4.5,"title":"OBJECT-ORIENTED PROGRAMMING METHODOLOGIES IN JAVA"}],"transfer":[{"code":"CMPS 5J","credits":5,"title":"INTRODUCTION TO PROGRAMMING IN JAVA"}]},
+{"foothill":[{"code":"ENGL 1A","credits":5,"title":"COMPOSITION & READING"}],"transfer":[{"code":"CROWN COLLEGE 80A","credits":5,"title":"UNIVERSITY DISCOURSE: ETHICAL AND POLITICAL ISSUES IN EMERGING TECHNOLOGIES"}]},
+{"begin":"2020-09-01","foothill":[{"code":"C S 1A","credits":4.5,"title":"OBJECT-ORIENTED PROGRAMMING METHODOLOGIES IN JAVA"}],"transfer":[{"code":"CSE 5J","credits":5,"title":"INTRODUCTION TO PROGRAMMING IN JAVA"}]},
+{"foothill":[{"code":"ECON 1B","credits":5,"title":"PRINCIPLES OF MICROECONOMICS"}],"transfer":[{"code":"ECON 1","credits":5,"title":"INTRODUCTORY MICROECONOMICS: RESOURCE ALLOCATION AND MARKET STRUCTURE"}]},
+{"foothill":[{"code":"ECON 1A","credits":5,"title":"PRINCIPLES OF MACROECONOMICS"}],"transfer":[{"code":"ECON 2","credits":5,"title":"INTRODUCTORY MACROECONOMICS: AGGREGATE ECONOMIC ACTIVITY"}]},
+{"begin":"2017-01-01","foothill":[{"code":"ACTG 1A","credits":5,"title":"FINANCIAL ACCOUNTING I"},{"code":"ACTG 1B","credits":5,"title":"FINANCIAL ACCOUNTING II"}],"transfer":[{"code":"ECON 10A","credits":5,"title":"ECONOMICS OF ACCOUNTING"}]},
+{"begin":"2017-01-01","foothill":[{"code":"ACTG 1C","credits":5,"title":"MANAGERIAL ACCOUNTING"}],"transfer":[{"code":"ECON 10B","credits":5,"title":"ECONOMICS OF ACCOUNTING"}]},
+{"foothill":[{"code":"GIST 12","credits":4,"title":"INTRODUCTION TO GEOSPATIAL TECHNOLOGY"}],"transfer":[{"code":"ENVS 115A","credits":5,"title":"GEOGRAPHIC INFORMATION SYSTEMS AND ENVIRONMENTAL APPLICATIONS"},{"code":"ENVS 115L","credits":2,"title":"EXERCISES IN GEOGRAPHIC INFORMATION SYSTEMS"}]},
+{"foothill":[{"code":"ENGL 1A","credits":5,"title":"COMPOSITION & READING"}],"transfer":[{"code":"KRESGE COLLEGE 80A","credits":5,"title":"INTRODUCTION TO UNIVERSITY DISCOURSE: POWER AND REPRESENTATION"}]},
+{"foothill":[{"code":"MATH 1A","credits":5,"title":"CALCULUS"}],"transfer":[{"code":"MATH 11A","credits":5,"title":"CALCULUS WITH APPLICATIONS"}]},
+{"foothill":[{"code":"MATH 1B","credits":5,"title":"CALCULUS"}],"transfer":[{"code":"MATH 11B","credits":5,"title":"CALCULUS WITH APPLICATIONS"}]},
+{"foothill":[{"code":"ENGL 1A","credits":5,"title":"COMPOSITION & READING"}],"transfer":[{"code":"MERRILL COLLEGE 80A","credits":5,"title":"INTRODUCTION TO UNIVERSITY DISCOURSE: CULTURAL IDENTITIES AND GLOBAL CONSCIOUSNESS"}]},
+{"foothill":[{"code":"ENGL 1A","credits":5,"title":"COMPOSITION & READING"}],"transfer":[{"code":"OAKS COLLEGE 80A","credits":5,"title":"INTRODUCTION TO UNIVERSITY DISCOURSE: COMMUNICATING DIVERSITY FOR A JUST SOCIETY"}]},
+{"foothill":[{"code":"PHIL 7","credits":5,"title":"INTRODUCTION TO SYMBOLIC LOGIC"}],"transfer":[{"code":"PHILOSOPHY 9","credits":5,"title":"INTRODUCTION TO LOGIC"}]},
+{"foothill":[{"code":"ENGL 1A","credits":5,"title":"COMPOSITION & READING"}],"transfer":[{"code":"PORTER COLLEGE 80A","credits":5,"title":"INTRODUCTION TO UNIVERSITY DISCOURSE: COMPOSITION, CREATIVE INQUIRY, AND THE ARTS"}]},
+{"foothill":[{"code":"PSYC 1","credits":5,"title":"GENERAL PSYCHOLOGY"}],"transfer":[{"code":"PSYC 1","credits":5,"title":"INTRODUCTION TO PSYCHOLOGY"}]},
+{"foothill":[{"code":"PSYC 30","credits":4,"title":"SOCIAL PSYCHOLOGY"}],"transfer":[{"code":"PSYC 40","credits":5,"title":"INTRODUCTION TO SOCIAL PSYCHOLOGY"}]},
+{"foothill":[{"code":"SOC 1","credits":5,"title":"INTRODUCTION TO SOCIOLOGY"}],"transfer":[{"code":"SOCY 1","credits":5,"title":"INTRODUCTION TO SOCIOLOGY"}]},
+{"begin":"2019-07-01","foothill":[{"code":"MATH 10","credits":5,"title":"ELEMENTARY STATISTICS"}],"transfer":[{"code":"STAT 5","credits":5,"title":"STATISTICS"}]},
+{"foothill":[{"code":"ENGL 1A","credits":5,"title":"COMPOSITION & READING"}],"transfer":[{"code":"WRITING PROGRAM 1","credits":5,"title":"INTRODUCTION TO COMPOSITION"}]},
+{"foothill":[{"code":"ENGL 1C","credits":5,"title":"ARGUMENTATIVE WRITING & CRITICAL THINKING"}],"transfer":[{"code":"WRITING PROGRAM 2","credits":5,"title":"RHETORIC AND INQUIRY"}]}
+]
+}

@@ -1,0 +1,173 @@
+{-# LANGUAGE OverloadedStrings #-}
+-- | Snapshot Foothill's official searchable class schedule (server-rendered HTML) to JSON.
+--
+-- Source: https://www.foothill.edu/schedule/?dept=every&Quarter=<term>   (term like 2027W, 2027S, 2026F)
+-- The output shape is what "Schedule.loadSchedule" reads. The snapshot is rejected unless the number of
+-- sections parsed equals the "N classes scheduled" the page itself declares.
+module Ingest.Schedule
+  ( RawCourse (..)
+  , RawSection (..)
+  , RawMeeting (..)
+  , parseSchedule
+  , scheduleUrl
+  , ingestSchedule
+  ) where
+
+import Data.Aeson (ToJSON (..), object, (.=), encode)
+import qualified Data.ByteString.Lazy as BL
+import Data.Char (isAlphaNum, isDigit, isUpper)
+import Data.List (isPrefixOf)
+import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Time (defaultTimeLocale, formatTime, getCurrentTime)
+import Text.HTML.TagSoup
+
+import Ingest.Html
+import Ingest.Http
+
+data RawMeeting = RawMeeting { rmType, rmRoom, rmWhen, rmInstructor :: String }
+data RawSection = RawSection
+  { rsSection, rsCrn, rsDates, rsStatus, rsSeats, rsModality :: String
+  , rsMeetings :: [RawMeeting] }
+data RawCourse = RawCourse
+  { rcId, rcTitle, rcUnits, rcPrereq, rcCoreq, rcAdvisory, rcGe, rcTransfer :: String
+  , rcSections :: [RawSection] }
+
+instance ToJSON RawMeeting where
+  toJSON m = object ["type" .= rmType m, "room" .= rmRoom m, "when" .= rmWhen m, "instructor" .= rmInstructor m]
+
+instance ToJSON RawSection where
+  toJSON s = object
+    [ "section" .= rsSection s, "crn" .= rsCrn s, "dates" .= rsDates s, "status" .= rsStatus s
+    , "seats" .= rsSeats s, "modality" .= rsModality s, "meetings" .= rsMeetings s ]
+
+instance ToJSON RawCourse where
+  toJSON c = object
+    [ "id" .= rcId c, "title" .= rcTitle c, "units" .= rcUnits c, "prerequisite" .= rcPrereq c
+    , "corequisite" .= rcCoreq c, "advisory" .= rcAdvisory c, "ge_area" .= rcGe c
+    , "transferability" .= rcTransfer c, "sections" .= rcSections c ]
+
+scheduleUrl :: String -> String
+scheduleUrl q = "https://www.foothill.edu/schedule/?dept=every&Quarter=" ++ q
+  ++ "&modality=anymodality&oer=any&availability=all&GEArea=any&type=any&time=Any+Time&location=anywhere"
+
+isOpenCls :: String -> String -> Tag String -> Bool
+isOpenCls name cls t = isTagOpenName name t && hasClass cls t
+
+isSectionHead :: Tag String -> Bool
+isSectionHead = isOpenCls "section" "fh_section-head"
+
+attr :: String -> Tag String -> Maybe String
+attr k (TagOpen _ as) = lookup k as
+attr _ _ = Nothing
+
+-- | First element (by name and class) at or after the head of the list, as its inner tags.
+firstByClass :: String -> String -> [Tag String] -> Maybe [Tag String]
+firstByClass name cls ts = case dropWhile (not . isOpenCls name cls) ts of
+  [] -> Nothing
+  found -> Just (elementTags name found)
+
+-- | Text of the first <p> at or after the head of the list.
+nextP :: [Tag String] -> Maybe [Tag String]
+nextP ts = case dropWhile (not . isTagOpenName "p") ts of
+  [] -> Nothing
+  ps -> Just (elementTags "p" ps)
+
+parseSection :: [Tag String] -> RawSection
+parseSection sec = RawSection
+  { rsSection = fromMaybe "" (labelledValue "h5" "Section:" sec)
+  , rsCrn = fromMaybe "" (digitsOnly =<< labelledValue "h5" "Course Number (CRN):" sec)
+  , rsDates = fromMaybe "" (labelledValue "h5" "Dates:" sec)
+  , rsStatus = fromMaybe "" (textOf <$> (nextP . dropWhile (not . hasClass "fh_sect-availability") $ sec))
+  , rsSeats = fromMaybe "" (joinSeats <$> (nextP . dropWhile (not . isOpenCls "div" "meet-availability") $ sec))
+  , rsModality = fromMaybe "" modality
+  , rsMeetings = mapMaybe meeting (splitBefore (isTagOpenName "tr") sec)
+  }
+  where
+    digitsOnly s = if not (null s) && all isDigit s then Just s else Nothing
+    joinSeats ps = foldr1' (\a b -> a ++ "; " ++ b) [clean t | TagText t <- ps, not (null (clean t))]
+    foldr1' _ [] = ""
+    foldr1' f xs = foldr1 f xs
+    modality = case dropWhile (not . isModalityTd) sec of
+      [] -> Nothing
+      found -> Just (textOf (elementTags "td" found))
+    isModalityTd t = isTagOpenName "td" t && attr "data-label" t == Just "Modality"
+    meeting row = case dropWhile (not . isTagOpenName "td") row of
+      first : _ | attr "data-label" first == Just "Type" ->
+        let cells = cellTexts row
+        in case cells of
+             (ty : room : when' : inst : _) -> Just (RawMeeting ty room when' inst)
+             _ -> Nothing
+      _ -> Nothing
+    cellTexts row = go row
+      where go [] = []
+            go ts@(t : rest) | isTagOpenName "td" t = textOf (elementTags "td" ts) : go rest
+                             | otherwise = go rest
+
+-- | "ALTW-404.-01W" -> "ALTW 404": the page occasionally emits an id-less course; derive its id from its first section name.
+deriveId :: String -> String
+deriveId name = case mapMaybe try [0 .. length name - 1] of
+  (r : _) -> r
+  [] -> "UNKNOWN"
+  where
+    n = clean name
+    try i
+      | n !! i /= '-' = Nothing
+      | otherwise =
+          let prefix = clean (take i n)
+              rest = drop (i + 1) n
+              zeros = length (takeWhile (== '0') rest)
+              candidates = [ (drop z rest) | z <- [zeros, zeros - 1 .. 0] ]
+          in case mapMaybe (afterNumber prefix) candidates of
+               (r : _) -> Just r
+               [] -> Nothing
+    afterNumber prefix s =
+      let num = takeWhile (\c -> isDigit c || isUpper c) s
+          after = drop (length num) s
+          after' = if "." `isPrefixOf` after then drop 1 after else after
+      in if not (null num) && "-" `isPrefixOf` after' && not (null (drop 1 after')) && all (\c -> isAlphaNum c || c == '_') (drop 1 after')
+           then Just (prefix ++ " " ++ num) else Nothing
+
+parseCourse :: [Tag String] -> Maybe RawCourse
+parseCourse chunk = do
+  idTags <- firstByClass "h5" "fh_course-id" chunk
+  let sections = map parseSection (drop 0 (splitBefore isSectionHead chunk))
+      rawId = textOf idTags
+      cid = if null rawId then deriveId (case sections of s : _ -> rsSection s; [] -> "") else rawId
+      fields = spanFields "fh_detail-label" chunk
+      field l = fromMaybe "" (lookup l fields)
+      h5 cls = maybe "" textOf (firstByClass "h5" cls chunk)
+  pure RawCourse
+    { rcId = cid, rcTitle = h5 "fh_course-head", rcUnits = h5 "fh_course-units"
+    , rcPrereq = field "Prerequisite:", rcCoreq = field "Corequisite:", rcAdvisory = field "Advisory:"
+    , rcGe = field "Foothill GE Area:", rcTransfer = field "Transferability:", rcSections = sections }
+
+-- | Courses plus the section count the page declares.
+parseSchedule :: String -> ([RawCourse], Maybe Int)
+parseSchedule page = (mapMaybe parseCourse (splitBefore (isOpenCls "div" "fh_sched-course") tags), declared)
+  where
+    tags = parsePage page
+    declared = case mapMaybe count (pageTexts tags) of
+      n : _ -> Just n
+      [] -> Nothing
+    count t = case words t of
+      [n, "classes", "scheduled"] | all isDigit n -> Just (read n)
+      _ -> Nothing
+
+-- | Fetch (or read) one term and write the snapshot. Fails unless parsed sections equal the page's own count.
+ingestSchedule :: String -> FilePath -> Maybe String -> IO ()
+ingestSchedule term out override = do
+  let src = fromMaybe (scheduleUrl term) override
+  page <- fetchText src
+  let (courses, declared) = parseSchedule page
+      nSections = sum (map (length . rcSections) courses)
+  putStrLn (term ++ ": page says " ++ maybe "?" show declared ++ " classes scheduled; parsed "
+            ++ show (length courses) ++ " courses, " ++ show nSections ++ " sections")
+  case declared of
+    Just d | d /= nSections -> fail ("parsed " ++ show nSections ++ " sections but page declares " ++ show d)
+    _ -> pure ()
+  now <- getCurrentTime
+  BL.writeFile out (encode (object
+    [ "term" .= term
+    , "fetched" .= formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00" now
+    , "source" .= src
+    , "courses" .= courses ]))
