@@ -14,7 +14,7 @@ module Ingest.Ucsc
   ) where
 
 import Data.Char (isSpace)
-import Data.List (foldl')
+
 import Data.Maybe (fromMaybe)
 import Numeric (readFloat)
 import System.Exit (exitFailure)

@@ -32,7 +32,7 @@ main = do
       args = filter (`notElem` ["--assume-ucsc", "--from-today"]) args0
   case args of
     [dataDir, foothill, ucsc, prog, out] | Just name <- lookup prog programs -> do
-      w <- loadWorld dataDir foothill ucsc
+      w <- loadWorld foothill ucsc
              (horizonTerms dataDir)
       r0 <- (if assume then buildRiverAccepting else buildRiver) w dataDir (prog, name)
       let r = if today then fromToday r0 else r0

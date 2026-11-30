@@ -21,7 +21,7 @@ module Planner
   , SlotInst (..)
   ) where
 
-import Data.List (foldl', sortBy)
+import Data.List (sortBy)
 import Data.Maybe (fromMaybe)
 import Data.Ord (comparing, Down (..))
 import qualified Data.Map.Strict as M

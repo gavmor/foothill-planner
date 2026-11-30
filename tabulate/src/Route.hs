@@ -20,7 +20,7 @@ module Route
 
 import Data.Aeson (Options (..), ToJSON (..), defaultOptions, genericToJSON)
 import Data.Char (isLower, toLower)
-import Data.List (foldl', minimumBy)
+import Data.List (minimumBy)
 import GHC.Generics (Generic)
 import qualified Data.Map.Strict as M
 import Data.Ord (comparing)

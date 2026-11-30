@@ -57,7 +57,7 @@ card k = Card (ofId o) (titleCase (ofTitle o)) (fromRational (ofUnits o)) (pfWhe
 
 -- | @buildBrief dataDir foothillXml ucscXml terms programs@, programs as (catalog name, display name).
 buildBrief :: FilePath -> FilePath -> FilePath -> [(String, FilePath)] -> [(String, String)] -> IO Brief
-buildBrief dataDir foothill ucsc terms programs = loadWorld dataDir foothill ucsc terms >>= \w -> buildBriefWith w dataDir programs
+buildBrief dataDir foothill ucsc terms programs = loadWorld foothill ucsc terms >>= \w -> buildBriefWith w dataDir programs
 
 -- | The same for a world already loaded.
 buildBriefWith :: World -> FilePath -> [(String, String)] -> IO Brief
@@ -74,12 +74,12 @@ buildBriefWith w dataDir programs = do
     rows keep cards (asIs : ucscPlan : rest) =
       ProgramRow (ppName asIs) (filter keep (cards asIs)) (filter keep (cards ucscPlan)) : rows keep cards rest
     rows _ _ _ = []
-    route w (prog, name) = do
-      ms <- programSlots w dataDir prog
+    route world (prog, name) = do
+      ms <- programSlots world dataDir prog
       let floorFor assume remaining =
-            let (cfg, _) = scenario w ms assume
-            in routeFloor (pMaxUnits (wPrefs w)) (offeringsOf w) (cfgHeld cfg) [s | s <- cfgSlots cfg, isNothing (slWeight s)] remaining
-          earned = fromRational (sum (map cEarned (allCourses (wFoothill w)))) :: Double
+            let (cfg, _) = scenario world ms assume
+            in routeFloor (pMaxUnits (wPrefs world)) (offeringsOf world) (cfgHeld cfg) [s | s <- cfgSlots cfg, isNothing (slWeight s)] remaining
+          earned = fromRational (sum (map cEarned (allCourses (wFoothill world)))) :: Double
           left = degreeUnits - earned
       -- the units floor is only claimed for today's audit: how many units Foothill would accept is unknown
       pure (RouteRow name (floorFor False (Just left)) (floorFor True Nothing) left)

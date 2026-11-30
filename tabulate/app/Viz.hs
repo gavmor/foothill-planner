@@ -51,7 +51,7 @@ main = do
 
 run :: FilePath -> FilePath -> FilePath -> FilePath -> IO ()
 run dataDir foothill ucsc out = do
-  w <- loadWorld dataDir foothill ucsc
+  w <- loadWorld foothill ucsc
          [("Winter 2027", dataDir ++ "/schedule-2027W.json"), ("Spring 2027", dataDir ++ "/schedule-2027S.json")]
   plans <- programPlans w dataDir [("theatre", "Theatre AA-T"), ("engineering", "Engineering AS")]
   let g = pathGraph plans

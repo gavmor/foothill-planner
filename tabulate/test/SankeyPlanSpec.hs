@@ -15,7 +15,7 @@ import SankeySvg (Label (..))
 -- The four plans the infographic compares: two programs, each with and without UCSC credit counted.
 fourPlans :: IO [PathPlan]
 fourPlans = do
-  w <- withCap 12 <$> loadWorld "../data" foothillXml ucscXml
+  w <- withCap 12 <$> loadWorld foothillXml ucscXml
          [("Winter 2027", "../data/schedule-2027W.json"), ("Spring 2027", "../data/schedule-2027S.json")]
   programPlans w "../data" [("theatre", "Theatre AA-T"), ("engineering", "Engineering AS")]
 

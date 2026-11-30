@@ -18,13 +18,13 @@ import SankeySvg (Annotation (..), Color (..), Label (..), Style (..))
 
 load :: String -> String -> IO River
 load prog name = do
-  w <- withCap 12 <$> loadWorld "../data" foothillXml ucscXml (horizonTerms "../data")
+  w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
   buildRiver w "../data" (prog, name)
 
 -- The plan for a programme through the horizon, and the unit cap it was planned under.
 rolling :: String -> IO (Double, Plan)
 rolling prog = do
-  w <- withCap 12 <$> loadWorld "../data" foothillXml ucscXml (horizonTerms "../data")
+  w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
   ms <- programSlots w "../data" prog
   let (cfg, _) = scenario w ms False
   pure (pMaxUnits (wPrefs w), planRolling 2 cfg)
@@ -32,7 +32,7 @@ rolling prog = do
 -- The same, if Foothill accepts the UCSC courses its equivalency list matches.
 loadAccepting :: String -> String -> IO River
 loadAccepting prog name = do
-  w <- withCap 12 <$> loadWorld "../data" foothillXml ucscXml (horizonTerms "../data")
+  w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
   buildRiverAccepting w "../data" (prog, name)
 
 -- A small ladder by hand: 70 of 90 units earned, 20 to go over three quarters, the last one projected.
@@ -123,7 +123,7 @@ riverTests = testGroup "Credit ladder"
       ]
   , private "planning through the horizon" $ testGroup "planning through the horizon, a term at a time"
       [ testCase "when the window covers every term it is just the plan" $ do
-          w <- loadWorld "../data" foothillXml ucscXml (take 2 (horizonTerms "../data"))
+          w <- loadWorld foothillXml ucscXml (take 2 (horizonTerms "../data"))
           ms <- programSlots w "../data" "theatre"
           let (cfg, _) = scenario w ms False
               summary p = ([(pkTerm k, ofId (pkOffer k)) | k <- plPicks p], plUnits p)
@@ -146,7 +146,7 @@ riverTests = testGroup "Credit ladder"
               assertEqual "duplicates" [] [i | (n, i) <- zip [0 :: Int ..] ids, i `elem` take n ids]
           , testCase "every slot is either filled or still open: nothing is lost between windows" $ do
               (_, p) <- res
-              w <- withCap 12 <$> loadWorld "../data" foothillXml ucscXml (horizonTerms "../data")
+              w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
               ms <- programSlots w "../data" "engineering"
               let (cfg, _) = scenario w ms False
               assertEqual "slots" (length (expand (cfgPrefs cfg) (cfgSlots cfg))) (length (plFills p) + length (plUnfilled p))
@@ -168,11 +168,11 @@ riverTests = testGroup "Credit ladder"
           assertEqual "last three" ["Fall 2029", "Winter 2030", "Spring 2030"] (drop 8 (map fst terms))
           assertEqual "same as the eight" (horizonTerms "../data") (take 8 terms)
       , testCase "the cap is what the record supports, unless preferences set one (12 when the record cannot say)" $ do
-          w <- loadWorld "../data" foothillXml ucscXml (horizonTerms "../data")
+          w <- loadWorld foothillXml ucscXml (horizonTerms "../data")
           assertEqual "cap" (fromMaybe 12 (capUnits (wCapacity w))) (pMaxUnits (wPrefs w))
           assertBool "terms considered" (not (null (capTerms (wCapacity w))))
       , testCase "every schedule file is there and loads" $ do
-          w <- loadWorld "../data" foothillXml ucscXml (horizonTerms "../data")
+          w <- loadWorld foothillXml ucscXml (horizonTerms "../data")
           assertEqual "terms" 8 (length (wOfferings w))
           assertBool "each has courses" (all (not . null) (wOfferings w))
       ]

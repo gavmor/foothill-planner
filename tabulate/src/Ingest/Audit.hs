@@ -25,7 +25,7 @@ import Data.Aeson (object, (.=), encode)
 import qualified Data.ByteString.Lazy as BL
 import Data.Char (isDigit, isSpace, isUpper)
 import Data.List (find, isInfixOf, isPrefixOf, nub, sort, sortOn)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe)
 import Numeric (readFloat)
 import System.Exit (exitFailure)
 import Text.Regex.TDFA ((=~), getAllTextSubmatches)
@@ -216,12 +216,12 @@ parseRows text = go "Area 1C" (lines text) [] []
   where
     go _ [] rows printed = (reverse rows, reverse printed)
     go sec (raw : rest) rows printed
-      | Just (u, c) <- header "Electives" l = go "Electives" rest rows (("Electives", (u, c)) : printed)
+      | Just (u, c) <- headerLine "Electives" l = go "Electives" rest rows (("Electives", (u, c)) : printed)
       | Just (nm, u, c) <- counted l = go nm rest rows ((nm, (u, c)) : printed)
       | Just r <- parseRow sec l = go sec rest (r : rows) printed
       | otherwise = go sec rest rows printed
       where l = dropWhile isSpace (reverse (dropWhile isSpace (reverse raw)))
-    header nm l
+    headerLine nm l
       | l `matches` ("^" ++ nm ++ "[[:space:]]+Units applied: [0-9]+[[:space:]]+Classes applied: [0-9]+") = totals l
       | otherwise = Nothing
     counted l = case [nm | nm <- ["Not Counted", "In-progress"], l `matches` ("^" ++ nm ++ "[[:space:]]+Units applied: [0-9]+[[:space:]]+Classes applied: [0-9]+")] of

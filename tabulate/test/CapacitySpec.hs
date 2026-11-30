@@ -1,6 +1,6 @@
 module CapacitySpec (capacityTests) where
 
-import TestPaths (foothillXml, ucscXml, realCase)
+import TestPaths (foothillXml, realCase)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 

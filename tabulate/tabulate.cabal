@@ -6,7 +6,7 @@ build-type:         Simple
 
 common shared
   default-language: Haskell2010
-  ghc-options:      -Wall -Wincomplete-record-updates -Wpartial-fields -Werror=incomplete-patterns -Werror=incomplete-uni-patterns
+  ghc-options:      -Wall -Wincomplete-record-updates -Wpartial-fields -Werror
   build-depends:    base >=4.14 && <5, containers, xml, aeson, text, bytestring, http-client, http-client-tls, http-types, tagsoup, regex-tdfa, process, directory, filepath, time, toml-parser, mime
 
 library
@@ -39,6 +39,8 @@ test-suite spec
   hs-source-dirs:   test
   main-is:          Spec.hs
   other-modules:    PlannerSpec, IngestSpec, ConfigSpec, TesSpec, SankeySpec, SankeySvgSpec, SankeyPlanSpec, SankeyJsonSpec, RouteSpec, BriefSpec, BriefSvgSpec, RiverSpec, RoadPageSpec, CapacitySpec, TestPaths, PatSpec
+  -- tests may use head and tail: a crash there is a failing test
+  ghc-options:      -Wno-x-partial
   build-depends:    base, directory, tabulate, tasty, tasty-hunit, vector
 
 executable viz

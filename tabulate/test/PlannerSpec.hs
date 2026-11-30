@@ -94,7 +94,7 @@ plannerTests = testGroup "schedule logic"
               p = plan (Config [area2, calc1, calc2] prefs { pWeights = ("major", 6) : pWeights prefs } (S.fromList ["MATH 48B"]) [w, s])
           assertEqual "picks" [("MATH 48C", 0), ("MATH 1A", 1)] [(ofId (pkOffer k), pkTerm k) | k <- plPicks p]
       , realCase "real data: engineering starts with MATH 48C in Winter when MATH 48B is held" $ do
-          world <- loadWorld "../data" foothillXml ucscXml
+          world <- loadWorld foothillXml ucscXml
                      [("Winter 2027", "../data/schedule-2027W.json"), ("Spring 2027", "../data/schedule-2027S.json")]
           assertBool "MATH 48B counts as held" (S.member "MATH 48B" (passingCodes (wFoothill world)))
           eng <- programSlots world "../data" "engineering"
@@ -103,14 +103,14 @@ plannerTests = testGroup "schedule logic"
           assertBool ("MATH 48C planned for Winter; plan was " ++ show [(ofId (pkOffer k), pkTerm k) | k <- plPicks p])
                      (("MATH 48C", 0) `elem` [(ofId (pkOffer k), pkTerm k) | k <- plPicks p])
       , realCase "real data: MATH 48C carries a large unlock value for engineering" $ do
-          world <- loadWorld "../data" foothillXml ucscXml
+          world <- loadWorld foothillXml ucscXml
                      [("Winter 2027", "../data/schedule-2027W.json"), ("Spring 2027", "../data/schedule-2027S.json")]
           eng <- programSlots world "../data" "engineering"
           let (cfg, _) = scenario world eng False
               u = M.findWithDefault 0 "MATH 48C" (unlockValues cfg)
           assertBool ("unlock value of MATH 48C was " ++ show u) (u > 5)
       , realCase "real data, Area 2 + engineering slots only: 48C in Winter" $ do
-          world <- loadWorld "../data" foothillXml ucscXml
+          world <- loadWorld foothillXml ucscXml
                      [("Winter 2027", "../data/schedule-2027W.json"), ("Spring 2027", "../data/schedule-2027S.json")]
           eng <- programSlots world "../data" "engineering"
           let (cfg0, _) = scenario world eng False
@@ -135,7 +135,7 @@ plannerTests = testGroup "schedule logic"
           assertEqual "picks" ["GEOG 1"] [ofId (pkOffer k) | k <- plPicks p]
           assertEqual "both filled" 2 (length (plFills p))
       , testCase "the shortlist for a general-education slot keeps a class that would meet another requirement too" $ do
-          let fillers p u n = [offering (p ++ show i) u "" [section (p ++ "s" ++ show i) full [meeting "L" "MW 9:00 AM-10:15 AM"]] | i <- [1 .. n :: Int]]
+          let fillers pre u n = [offering (pre ++ show i) u "" [section (pre ++ "s" ++ show i) full [meeting "L" "MW 9:00 AM-10:15 AM"]] | i <- [1 .. n :: Int]]
               xs = fillers "X " 3 8
               ls = fillers "L " 1 8
               t = xs ++ ls ++ [offering "GEOG 1" 5 "" [section "g1" full [meeting "L" "TTh 9:00 AM-10:15 AM"]]]

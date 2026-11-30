@@ -48,9 +48,10 @@ horizonTermsFor n dataDir =
   | i <- [0 .. n - 1]
   , let (season, file) = [("Winter", "2027W"), ("Spring", "2027S"), ("Fall", "2025F")] !! (i `mod` 3) ]
 
--- | Load everything from the data directory and the two PESC transcripts.
-loadWorld :: FilePath -> FilePath -> FilePath -> [(String, FilePath)] -> IO World
-loadWorld dataDir foothillXml ucscXml terms = do
+-- | Load the schedules and the two PESC transcripts, and, from the folder that holds the transcripts, the audit-derived
+-- requirements, preferences and UCSC assumptions.
+loadWorld :: FilePath -> FilePath -> [(String, FilePath)] -> IO World
+loadWorld foothillXml ucscXml terms = do
   -- your audit, preferences and assumptions sit beside your transcripts, not in the data directory
   let privateDir = takeDirectory foothillXml
   slots <- loadSlots (privateDir ++ "/requirements.json")

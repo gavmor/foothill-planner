@@ -1,6 +1,6 @@
 module Main (main) where
 
-import TestPaths (foothillXml, ucscXml, private)
+import TestPaths (ucscXml, private)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 

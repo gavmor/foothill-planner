@@ -63,9 +63,13 @@ kindOf course = case words course of
 pathGraph :: [PathPlan] -> PathGraph
 pathGraph paths = PathGraph nodes links labels kinds
   where
+    picksOf :: Int -> PathPlan -> [Pick]
     picksOf term p = [k | k <- plPicks (ppPlan p), pkTerm k == term]
+    courseId :: Int -> Pick -> String
     courseId term k = prefix term ++ ":" ++ ofId (pkOffer k) ++ ":" ++ secCrn (pkSection k)
+    prefix :: Int -> String
     prefix t = if t == 0 then "W" else "S"
+    pathId :: Int -> String
     pathId i = "P:" ++ show i
     firstSeen term = nubOn fst [(courseId term k, k) | p <- paths, k <- picksOf term p]
     column term layer = [SNode i layer o | (o, (i, _)) <- zip [0 ..] (firstSeen term)]

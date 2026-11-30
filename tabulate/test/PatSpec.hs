@@ -18,7 +18,7 @@ pat :: FilePath
 pat = "test/fixtures/pat"
 
 world :: IO World
-world = loadWorld "../data" (pat ++ "/foothill.pesc.xml") (pat ++ "/ucsc.pesc.xml") (horizonTermsFor 5 "../data")
+world = loadWorld (pat ++ "/foothill.pesc.xml") (pat ++ "/ucsc.pesc.xml") (horizonTermsFor 5 "../data")
 
 patTests :: TestTree
 patTests = withResource world (const (pure ())) $ \w -> testGroup "Pat Example, a fictional student"

@@ -18,7 +18,7 @@ programs = [("theatre", "Theatre AA-T"), ("engineering", "Engineering AS")]
 
 load :: IO Brief
 load = do
-  w <- withCap 12 <$> loadWorld "../data" foothillXml ucscXml
+  w <- withCap 12 <$> loadWorld foothillXml ucscXml
          [("Winter 2027", "../data/schedule-2027W.json"), ("Spring 2027", "../data/schedule-2027S.json")]
   buildBriefWith w "../data" programs
 

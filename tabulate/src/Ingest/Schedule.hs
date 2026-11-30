@@ -130,16 +130,16 @@ deriveId name = case mapMaybe try [0 .. length name - 1] of
 parseCourse :: [Tag String] -> Maybe RawCourse
 parseCourse chunk = do
   idTags <- firstByClass "h5" "fh_course-id" chunk
-  let sections = map parseSection (drop 0 (splitBefore isSectionHead chunk))
+  let secs = map parseSection (drop 0 (splitBefore isSectionHead chunk))
       rawId = textOf idTags
-      cid = if null rawId then deriveId (case sections of s : _ -> rsSection s; [] -> "") else rawId
+      cid = if null rawId then deriveId (case secs of s : _ -> rsSection s; [] -> "") else rawId
       fields = spanFields "fh_detail-label" chunk
       field l = fromMaybe "" (lookup l fields)
       h5 cls = maybe "" textOf (firstByClass "h5" cls chunk)
   pure RawCourse
     { rcId = cid, rcTitle = h5 "fh_course-head", rcUnits = h5 "fh_course-units"
     , rcPrereq = field "Prerequisite:", rcCoreq = field "Corequisite:", rcAdvisory = field "Advisory:"
-    , rcGe = field "Foothill GE Area:", rcTransfer = field "Transferability:", rcSections = sections }
+    , rcGe = field "Foothill GE Area:", rcTransfer = field "Transferability:", rcSections = secs }
 
 -- | Courses plus the section count the page declares.
 parseSchedule :: String -> ([RawCourse], Maybe Int)

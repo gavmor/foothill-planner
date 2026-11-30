@@ -25,7 +25,7 @@ main = do
   args <- getArgs
   case args of
     [dataDir, foothill, ucsc, out] | ".pdf" `isSuffixOf` out -> do
-      w <- loadWorld dataDir foothill ucsc
+      w <- loadWorld foothill ucsc
              (horizonTerms dataDir)
       pages <- mapM (\(prog, name) -> do
                        a <- fromToday <$> buildRiver w dataDir (prog, name)

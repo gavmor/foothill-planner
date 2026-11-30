@@ -196,18 +196,18 @@ fork b =
       Just i -> programColour i
       Nothing -> (ink, "#FFFFFF")
 
-    leftCard i group = case group of
+    leftCard i progs = case progs of
       [] -> []
       first : _ -> case prAsIs first of
         [] -> [text (leftCardX i + 14) (cardTop + 40) 12 False faint "start" "nothing extra"]
-        cards -> concat [winterCard (leftCardX i) cardTop leftCardW Nothing False c | c <- cards] ++ springBoxes i group
+        cards -> concat [winterCard (leftCardX i) cardTop leftCardW Nothing False c | c <- cards] ++ springBoxes i progs
 
     -- under a shared card the programs split: one Spring box each, side by side
-    springBoxes i group =
+    springBoxes i progs =
       text (leftCardX i + leftCardW / 2) (springTop + 8) 9.5 False muted "middle" "then choose your program"
-        : concat [ springBox (leftCardX i + fromIntegral j * (leftCardW / fromIntegral (length group))) (springTop + 14)
-                     (leftCardW / fromIntegral (length group) - 4) False (prProgram r) (colourOf (prProgram r)) (springFor r False)
-                 | (j, r) <- zip [0 :: Int ..] group ]
+        : concat [ springBox (leftCardX i + fromIntegral j * (leftCardW / fromIntegral (length progs))) (springTop + 14)
+                     (leftCardW / fromIntegral (length progs) - 4) False (prProgram r) (colourOf (prProgram r)) (springFor r False)
+                 | (j, r) <- zip [0 :: Int ..] progs ]
 
     rightCard i r =
       let x = rightX + fromIntegral (i :: Int) * (rightW + 20)

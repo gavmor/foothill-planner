@@ -40,7 +40,7 @@ main = do
 
 run :: Opts -> FilePath -> FilePath -> FilePath -> IO ()
 run o dataDir foothill ucsc = do
-  w0 <- loadWorld dataDir foothill ucsc
+  w0 <- loadWorld foothill ucsc
           (maybe [ ("Winter 2027", dataDir ++ "/schedule-2027W.json")
                  , ("Spring 2027", dataDir ++ "/schedule-2027S.json") ]
                  (\q -> horizonTermsFor q dataDir) (oHorizon o))

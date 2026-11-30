@@ -236,7 +236,7 @@ roadPageTests = testGroup "Road page" ([ testCase "a letter page in points, so i
 
 load :: Bool -> String -> String -> IO River
 load accepting' prog name = do
-  w <- withCap 12 <$> loadWorld "../data" foothillXml ucscXml (horizonTerms "../data")
+  w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
   fromToday <$> (if accepting' then buildRiverAccepting else buildRiver) w "../data" (prog, name)
 
 realTests :: [TestTree]

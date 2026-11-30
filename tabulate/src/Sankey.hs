@@ -14,7 +14,7 @@ module Sankey
   , layout
   ) where
 
-import Data.Foldable (foldl')
+
 import Data.List (nub, sort, sortOn)
 import qualified Data.Map.Strict as M
 import qualified Data.Sequence as Seq

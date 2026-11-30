@@ -36,7 +36,7 @@ slot i codes = Slot i i "math" 1 False codes Nothing
 
 -- Winter 2027 and Spring 2027 are the planned terms; later quarters follow Fall, Winter, Spring.
 fourPlans :: IO World
-fourPlans = withCap 12 <$> loadWorld "../data" foothillXml ucscXml
+fourPlans = withCap 12 <$> loadWorld foothillXml ucscXml
   [("Winter 2027", "../data/schedule-2027W.json"), ("Spring 2027", "../data/schedule-2027S.json")]
 
 routeTests :: TestTree
