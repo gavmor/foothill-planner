@@ -14,8 +14,12 @@
 --
 -- Two shapes of text are read: @pdftotext -layout@ output of the printed worksheet (label at the
 -- left, @Still needed:@ list at the right, continuations indented into the right column) and text
--- copied out of the Degree Works web worksheet (one cell per line, no columns). Which one it is is
--- detected from the text, not configured.
+-- copied out of the Degree Works web worksheet (one cell per line, no columns -- see
+-- "Ingest.DegreeWorks"). Which one it is is detected from the text, not configured.
+--
+-- Reading is partial by design. A copy may be cut off anywhere, and a worksheet prints only what the
+-- student still owes, so neither \"this requirement is absent\" nor \"this record is half there\" is an
+-- error: 'readAudit' returns what it read together with 'arMissing', a list of what it did not find.
 --
 -- Course codes are normalised to the schedule's form: \"ART F004A\" -> \"ART 4A\", \"C_S F018.\" -> \"C S 18\",
 -- \"ENGL C1000\" unchanged.
@@ -24,6 +28,8 @@ module Ingest.Audit
   , SlotRule (..)
   , slotRulesPath
   , loadSlotRules
+  , AuditReading (..)
+  , readAudit
   , requirementSlots
   , requirementRows
   , unmatchedRules
@@ -40,13 +46,17 @@ module Ingest.Audit
 
 import Data.Aeson (FromJSON (..), eitherDecodeFileStrict, object, withObject, (.:), (.:?), (.!=), (.=), encode)
 import qualified Data.ByteString.Lazy as BL
-import Data.Char (isAlphaNum, isDigit, isSpace, isUpper, toLower)
-import Data.List (find, isInfixOf, isPrefixOf, nub, sort, sortOn, tails)
+import Data.Char (isAlphaNum, isDigit, isSpace, toLower)
+import Data.List (find, isInfixOf, isPrefixOf, nub, sort, sortOn)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Numeric (readFloat)
 import System.Exit (exitFailure)
 import Text.Regex.TDFA ((=~), getAllTextSubmatches)
 
+import Ingest.DegreeWorks
+  ( WebBlock (..), WebCourse (..), WebDoc (..)
+  , blank, codesFrom, courseCode, gradesSet, indexOf, isDept, normNumber, readWebDoc, trim
+  , unitsField, wcPartial )
 import Ingest.Pdf
 import Ingest.Pesc
 import Requirements (Slot (..), toSlotValue)
@@ -92,18 +102,6 @@ loadSlotRules f = eitherDecodeFileStrict f >>= either (\e -> fail (f ++ ": " ++ 
 matches :: String -> String -> Bool
 matches s re = s =~ re
 
-trim :: String -> String
-trim = dropWhile isSpace . reverse . dropWhile isSpace . reverse
-
-blank :: String -> Bool
-blank = all isSpace
-
--- | Index of the first occurrence of a substring.
-indexOf :: String -> String -> Maybe Int
-indexOf sub s = case [i | (i, t) <- zip [0 ..] (tails s), sub `isPrefixOf` t] of
-  i : _ -> Just i
-  [] -> Nothing
-
 -- | Split at the first occurrence of a marker (marker dropped from the second part's start only when found).
 breakOn :: String -> String -> (String, String)
 breakOn marker s = go [] s
@@ -120,9 +118,8 @@ stillNeeded = "Still needed:"
 -- against it, with the @Still needed:@ marker already removed.
 requirementRows :: String -> [(String, String)]
 requirementRows text
-  | twoColumn ls = layoutRows ls
-  | otherwise = webRows ls
-  where ls = lines text
+  | twoColumn (lines text) = layoutRows (lines text)
+  | otherwise = webRows (readWebDoc text)
 
 -- | Is this the printed worksheet? Only there does a label share a line with its @Still needed:@ list.
 twoColumn :: [String] -> Bool
@@ -152,47 +149,14 @@ layoutRows = go
       | blank (drop i l) && not gap = collect i (lbl ++ " " ++ trim l) body gap rest
       | otherwise = (lbl, reverse body, l : rest)
 
--- | Web worksheet: every cell is its own line, so the label is the line before @Still needed:@ and
--- the list is the lines after it, up to the blank line that ends the cell.
-webRows :: [String] -> [(String, String)]
-webRows = go Nothing . map trim
-  where
-    go _ [] = []
-    go prev (l : rest)
-      | l == stillNeeded = case prev of
-          Just lbl -> let (body, rest') = break null rest in (lbl, unwords body) : go Nothing rest'
-          Nothing -> go Nothing rest
-      | null l = go prev rest
-      | otherwise = go (Just l) rest
+-- | Web worksheet: the copy has no columns, so the cells are grouped by wording and blank lines
+-- ("Ingest.DegreeWorks"). A block with nothing still needed against it -- an area the student has
+-- met, a heading that only introduces its sub-headings -- contributes no row.
+webRows :: WebDoc -> [(String, String)]
+webRows doc = [(wbHeading b, unwords (wbNeeded b)) | b <- wdBlocks doc, not (null (wbNeeded b))]
 
 -- ---------------------------------------------------------------------------------------------
 -- Rows -> slots
-
--- | \"F0*N\" or \"CN\" with an optional trailing dot -> the course number; Nothing for anything else.
-normNumber :: String -> Maybe String
-normNumber tok = case stripDot tok of
-  'F' : rest -> let r = dropWhile (== '0') rest in if validNum r then Just r else Nothing
-  'C' : rest | validNum rest -> Just ('C' : rest)
-  _ -> Nothing
-  where
-    stripDot s = if not (null s) && last s == '.' then init s else s
-    validNum r = let (ds, tl) = span isDigit r in not (null ds) && all isUpper tl
-
-isDept :: String -> Bool
-isDept w = case w of
-  c : cs -> isUpper c && all (\x -> isUpper x || x == '_') cs
-  [] -> False
-
--- | 'ART F001. or F002A or DANC F010.' -> ["ART 1","ART 2A","DANC 10"]: a bare number inherits the last department.
-codesFrom :: String -> [String]
-codesFrom = go Nothing . words
-  where
-    go _ [] = []
-    go dept (t : ts)
-      | t == "or" = go dept ts
-      | Just n <- normNumber t, Just d <- dept = (map (\c -> if c == '_' then ' ' else c) d ++ " " ++ n) : go dept ts
-      | isDept t = go (Just t) ts
-      | otherwise = go dept ts
 
 countFrom :: String -> Int
 countFrom text = case getAllTextSubmatches (text =~ ("([0-9]+) Class(es)? in" :: String)) :: [String] of
@@ -256,18 +220,81 @@ uniqueIds = go []
           s' = if n == 0 then s else s { slId = slId s ++ "-" ++ show (n + 1) }
       in s' : go (slId s : seen) ss
 
--- | The unmet requirement slots in an audit's text, as the planner's slot records. Partial by
--- design: a requirement the audit does not print is one the student has met, not a parse error,
--- so the slots that were found are returned and only a document with no requirement rows at all
--- is a failure.
-requirementSlots :: [SlotRule] -> String -> Either String [Slot]
-requirementSlots rules text
-  | null rows = Left ("no requirement blocks found: no line in the audit says " ++ show stillNeeded)
-  | null slots = Left ("found " ++ show (length rows) ++ " requirement block(s) but none listed any course codes")
-  | otherwise = Right slots
+-- | Everything one audit text yields, and -- just as important -- what it does not.
+--
+-- A worksheet copy is evidence, not a schema. It prints only unmet requirements, it may be a GE-only
+-- extract with no major section at all, and a paste can stop mid-sentence. So nothing here is
+-- required: 'arMissing' says in words what was looked for and not found, and the caller decides
+-- whether that matters. The only failure is a text with no requirement and no course in it.
+data AuditReading = AuditReading
+  { arSlots   :: [Slot]
+  , arRows    :: [(String, String)]              -- ^ every requirement row read, including ones that named no course
+  , arCourses :: [Row]                           -- ^ the course history, as far as it is complete
+  , arTotals  :: [(String, (Rational, Int))]     -- ^ the units and classes each section declares
+  , arMissing :: [String]
+  } deriving (Eq, Show)
+
+readAudit :: [SlotRule] -> String -> AuditReading
+readAudit rules text = AuditReading slots rows courses totals missing
   where
     rows = requirementRows text
     slots = uniqueIds (mapMaybe (slotFromRow rules) rows)
+    (courses, totals) = parseRows text
+    web = if twoColumn (lines text) then Nothing else Just (readWebDoc text)
+    partial = length [c | d <- maybe [] (: []) web, c <- wdCourses d, wcPartial c]
+    strays = length [s | s <- slots, slGroup s == "major"]
+    dangling = [(lbl, n) | (lbl, body) <- rows, Just n <- [seeSection (trim body)], not (sectionPresent text n)]
+    majorRows = [lbl | (lbl, _) <- rows, "Major Requirements" `isPrefixOf` lbl]
+    shortfalls = [trim body | (_, body) <- rows, "major units are required" `isInfixOf` body]
+    absent = "the programme's own requirements are not in this text"
+    absentNotes = concat
+      [ [ absent ++ ": it cross-references the section " ++ show n ++ " and does not contain it"
+        | (lbl, n) <- dangling, "Major Requirements" `isPrefixOf` lbl ]
+      , [ absent ++ ": it states a major unit shortfall (" ++ s ++ ") but never names the section those units are in"
+        | null majorRows, s <- take 1 shortfalls ]
+      ]
+    missing = concat
+      [ [ "no requirement rows: no line in this text says " ++ show stillNeeded | null rows ]
+      , [ show (length rows) ++ " requirement row(s) read, none of which names a course code"
+        | not (null rows), null slots ]
+      , absentNotes
+      , [ "this text cross-references a section it does not contain: " ++ show n
+        | (lbl, n) <- dangling, not ("Major Requirements" `isPrefixOf` lbl) ]
+      , [ show strays ++ " requirement row(s) matched no general-education rule, and there is no\
+          \ programme section here for them to belong to, so they were read under their own labels"
+        | strays > 0, not (null absentNotes) ]
+      , [ "no course history: no line in this text is a course code with a grade against it" | null courses ]
+      , [ show partial ++ " course record(s) cut short by the end of the text" | partial > 0 ]
+      , [ "a \"Still needed:\" list ends in \"...\": the copy was truncated mid-list"
+        | maybe False wdTruncated web ]
+      , [ "general-education areas this text does not still need: " ++ unwords us
+        | us <- [unmatchedRules rules slots], not (null us) ]
+      ]
+
+-- | @\"See Sample Cluster section\"@ -> @Just \"Sample Cluster\"@: a row that points at another part of
+-- the worksheet rather than listing courses itself.
+seeSection :: String -> Maybe String
+seeSection body = case words body of
+  "See" : rest@(_ : _) | last rest == "section" -> Just (unwords (init rest))
+  _ -> Nothing
+
+-- | Is the part a @See ... section@ row points at actually in this text? The worksheet copies the
+-- heading verbatim into the reference, so the test is whether some other line begins with it. When
+-- none does, that part of the audit was never pasted -- which is how a copy that stopped early, or a
+-- general-education-only extract, announces itself without anything having to know what a major is.
+sectionPresent :: String -> String -> Bool
+sectionPresent text name =
+  any (\l -> name `isPrefixOf` trim l) [l | l <- lines text, not (("See " ++ name) `isInfixOf` l)]
+
+-- | The unmet requirement slots in an audit's text, as the planner's slot records. See 'readAudit':
+-- a requirement the audit does not print is one the student has met, and an audit that lists no
+-- course codes at all is still worth what it does say, so both are readings, not failures.
+requirementSlots :: [SlotRule] -> String -> Either String [Slot]
+requirementSlots rules text
+  | null (arRows reading) && null (arCourses reading) =
+      Left ("nothing to read: no line in this text says " ++ show stillNeeded ++ ", and no line is a course code")
+  | otherwise = Right (arSlots reading)
+  where reading = readAudit rules text
 
 -- | The rules that matched nothing in this audit: requirements the student has already met, or
 -- requirements this audit prints under a label the rules do not know. Reported, never fatal.
@@ -296,25 +323,8 @@ splitFields = filter (not . null) . go []
     go acc (' ' : ' ' : rest) = reverse acc : go [] (dropWhile (== ' ') rest)
     go acc (c : rest) = go (c : acc) rest
 
--- | "COMM F004." -> ("COMM","4"); subject 2-5 capitals.
-courseCode :: String -> Maybe (String, String)
-courseCode f = case words f of
-  [s, n] | length s >= 2, length s <= 5, all isUpper s, Just num <- normNumber n -> Just (s, num)
-  _ -> Nothing
-
 quarters :: [String]
 quarters = ["Winter", "Spring", "Summer", "Fall"]
-
-gradesSet :: [String]
-gradesSet = ["A-", "A", "B+", "B-", "B", "C+", "C-", "C", "D", "F", "W", "P", "NP", "IP"]
-
--- | "(0)" or "5" -> units.
-unitsField :: String -> Maybe Rational
-unitsField f =
-  let inner = case f of
-        '(' : r | not (null r), last r == ')' -> init r
-        _ -> f
-  in if not (null inner) && all isDigit inner then Just (fromInteger (read inner)) else Nothing
 
 parseRow :: String -> String -> Maybe Row
 parseRow section line = go (splitFields (dropWhile isSpace line))
@@ -326,9 +336,26 @@ parseRow section line = go (splitFields (dropWhile isSpace line))
     go (_ : fs) = go fs
     go [] = Nothing
 
--- | Rows plus the (units, classes) each section declares.
+-- | Rows plus the (units, classes) each section declares. Both shapes of text are read; which one
+-- this is is decided the same way 'requirementRows' decides it.
 parseRows :: String -> ([Row], [(String, (Rational, Int))])
-parseRows text = go "Area 1C" (lines text) [] []
+parseRows text
+  | twoColumn (lines text) = layoutParseRows text
+  | otherwise = webParseRows (readWebDoc text)
+
+-- | The web copy lists a course as five lines rather than five columns, so there is no field
+-- separator to split on. A record the copy cut short keeps no row here -- a course with no units and
+-- no term reconciles against nothing -- but it is still counted, in 'arMissing'.
+webParseRows :: WebDoc -> ([Row], [(String, (Rational, Int))])
+webParseRows doc = ([r | Just r <- map row (wdCourses doc)], wdTotals doc)
+  where
+    row c = do
+      u <- wcUnits c
+      y <- wcYear c
+      pure (Row (wcSection c) (wcSubject c) (wcNumber c) (wcTitle c) (wcGrade c) u y (wcSeason c))
+
+layoutParseRows :: String -> ([Row], [(String, (Rational, Int))])
+layoutParseRows text = go "Area 1C" (lines text) [] []
   where
     go _ [] rows printed = (reverse rows, reverse printed)
     go sec (raw : rest) rows printed
@@ -458,15 +485,14 @@ ingestRequirements :: FilePath -> FilePath -> FilePath -> IO ()
 ingestRequirements dataDir pdf out = do
   text <- pdfText pdf
   rules <- loadSlotRules (slotRulesPath dataDir)
+  let reading = readAudit rules text
   slots <- either (\e -> fail e) pure (requirementSlots rules text)
   let date = case [w | l <- lines text, "Audit date" `isInfixOf` l, w <- take 1 (drop 1 (dropWhile (/= "date") (words l)))] of
         d : _ -> d
         [] -> "?"
   BL.writeFile out (encode (object ["audit_date" .= date, "slots" .= map toSlotValue slots]))
   mapM_ (\s -> putStrLn (pad 22 (slId s) ++ pad 8 (slGroup s) ++ " need " ++ show (slCount s) ++ "  codes=" ++ show (length (slCodes s)) ++ "  e.g. " ++ show (take 4 (slCodes s)))) slots
-  case unmatchedRules rules slots of
-    [] -> pure ()
-    us -> putStrLn ("general-education areas this audit does not still need: " ++ unwords us)
+  mapM_ (putStrLn . ("NOT IN THIS AUDIT: " ++)) (arMissing reading)
   where pad n s = s ++ replicate (max 1 (n - length s)) ' '
 
 ingestFoothillPesc :: FilePath -> FilePath -> FilePath -> IO ()
