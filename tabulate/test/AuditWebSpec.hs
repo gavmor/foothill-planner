@@ -21,13 +21,16 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
 import Ingest.Audit
-  ( AuditReading (..), Row (..), SlotRule, loadSlotRules, parseRows, readAudit
-  , requirementSlots, slotRulesPath )
+  ( AuditReading (..), Row (..), SlotRule, anonymousDoc, foothillDoc, loadSlotRules, parseRows
+  , readAudit, reconcile, requirementSlots, slotRulesPath )
 import Ingest.DegreeWorks
   ( WebBlock (..), WebCourse (..), WebDoc (..), WebLine (..), codesFrom, normNumber
   , readWebDoc, splitStatus, wcPartial, webLines )
+import Ingest.Pesc (PescCourse (..), PescDoc (..), PescSession (..), buildPesc)
 import Requirements (Slot (..))
 import TestPaths (testData)
+import Text.XML.Light (ppTopElement)
+import Transcript (allCourses, parseTranscript)
 
 rules :: IO [SlotRule]
 rules = loadSlotRules (slotRulesPath testData)
@@ -277,6 +280,40 @@ auditWebTests = testGroup "a Degree Works worksheet copied out of a browser (inv
           case requirementSlots rs "Sample Cluster Not complete\n\nnothing else at all\n" of
             Right ss -> assertFailure ("expected a failure, got " ++ show (map slId ss))
             Left err -> assertBool ("unexpected error: " ++ err) ("nothing to read" `isInfixOf` err)
+      ]
+
+  , testGroup "7. a figure the copy does not print is not a disagreement"
+      [ testCase "a browser copy prints no unit total and no Area 1 GPA, and reconciles clean" $ do
+          let (rows, printed) = parseRows geOnly
+              (bad, _) = reconcile rows printed geOnly
+          assertEqual "discrepancies" [] bad
+      , testCase "it says instead that there was nothing to check those two against" $ do
+          let (rows, printed) = parseRows geOnly
+              (_, notes) = reconcile rows printed geOnly
+          assertBool ("expected a note about the unit total, got " ++ show notes)
+            (any ("Units required / Units applied" `isInfixOf`) notes)
+      , testCase "a printed total that really disagrees is still a discrepancy" $ do
+          let text = geOnly ++ "\nUnits required: 90   Units applied: 77\n"
+              (rows, printed) = parseRows text
+              (bad, _) = reconcile rows printed text
+          assertEqual "discrepancies" ["total applied 0 % 1 /= printed \"77\""] bad
+      ]
+
+  , testGroup "8. a copy with no header still yields a PESC document"
+      [ testCase "foothillDoc refuses it, because there is no student id in the text" $
+          assertBool "expected a refusal"
+            (either (const True) (const False) (foothillDoc geOnly (fst (parseRows geOnly))))
+      , testCase "anonymousDoc builds the same history with the identity fields empty" $ do
+          let doc = anonymousDoc (fst (parseRows geOnly))
+          assertEqual "person id" "" (pdPersonId doc)
+          assertEqual "sessions" ["Fall 2099", "Winter 2100"] (map ssName (pdSessions doc))
+          assertEqual "courses" [["QQQQ 88"], ["QQQQ 77QR"]]
+            [[pcSubject c ++ " " ++ pcNumber c | c <- ssCourses s] | s <- pdSessions doc]
+      , testCase "the planner's own transcript reader reads it back" $ do
+          let xml = ppTopElement (buildPesc "2099-10-01T00:00:00-07:00" (anonymousDoc (fst (parseRows geOnly))))
+          case parseTranscript xml of
+            Left err -> assertFailure ("parseTranscript: " ++ err)
+            Right tr -> assertEqual "courses" 2 (length (allCourses tr))
       ]
   ]
   where
