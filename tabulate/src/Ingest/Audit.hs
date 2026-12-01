@@ -39,6 +39,7 @@ module Ingest.Audit
   , parseRows
   , reconcile
   , foothillDoc
+  , anonymousDoc
   , splitFields
   , ingestRequirements
   , ingestFoothillPesc
@@ -380,6 +381,12 @@ points g = lookup g [("A", 4), ("A-", 37 / 10), ("B+", 33 / 10), ("B", 3), ("B-"
 -- | Check the history against the audit's own printed figures; returns discrepancies plus notes on what cannot be checked.
 -- The degree total and the Area 1 total are read off the audit, never assumed: a 90-unit associate degree and a
 -- 12-unit Area 1 are this catalog's numbers, not every catalog's.
+--
+-- A figure the audit does not print is not a disagreement. The printed worksheet carries a
+-- @Units required\/Units applied@ line and an Area 1 GPA; the text a browser copies carries neither,
+-- and saying \"total applied 0 \/= printed Nothing\" of it would be reporting the absence of evidence
+-- as evidence of a mismatch. Those cases are notes instead -- the second half of the pair -- so that
+-- 'fst' stays what it claims to be: places the parse and the audit really contradict each other.
 reconcile :: [Row] -> [(String, (Rational, Int))] -> String -> ([String], [String])
 reconcile rows printed text = (bad, notes)
   where
@@ -391,8 +398,9 @@ reconcile rows printed text = (bad, notes)
     applied = sum (map rwUnits (by "Electives")) + sum (map rwUnits (by "Area 1C"))
     totalPrinted = capture2 "Units required: ([0-9]+)[[:space:]]+Units applied: ([0-9]+)"
     totalCheck = case totalPrinted of
+      Nothing -> []
       Just (_, n) | fromInteger (read n) == applied -> []
-      other -> ["total applied " ++ show applied ++ " /= printed " ++ show (snd <$> other)]
+      Just (_, n) -> ["total applied " ++ show applied ++ " /= printed " ++ show n]
     g = by "Area 1C"
     gpaCalc = if null g then Nothing
               else do ps <- mapM (\r -> (* rwUnits r) <$> points (rwGrade r)) g
@@ -401,10 +409,18 @@ reconcile rows printed text = (bad, notes)
     gpaPrinted = capture ("AREA 1 - ENGLISH COMMUNICATION[[:space:]]+INCOMPLETE[[:space:]]+Units required: [0-9]+"
                           ++ "[[:space:]]+Units applied: [0-9]+[[:space:]]+Catalog year: [0-9-]+[[:space:]]+GPA: ([0-9.]+)")
     gpaCheck = case (gpaCalc, gpaPrinted >>= readDec) of
+      (_, Nothing) -> []
       (Just a, Just b) | a == b -> []
       other -> ["Area 1 GPA computed/printed mismatch: " ++ show other]
     bad = blockChecks ++ totalCheck ++ gpaCheck
-    notes = ["Overall GPA is printed but cannot be recomputed: the audit lists F/W courses with 0 units, so the F-grade attempted units behind the GPA are not shown."]
+    notes = concat
+      [ [ "Overall GPA is printed but cannot be recomputed: the audit lists F/W courses with 0 units, so the F-grade attempted units behind the GPA are not shown." ]
+      , [ "this text prints no \"Units required / Units applied\" line, so the " ++ show applied
+          ++ " units this parse applied are checked against nothing"
+        | totalPrinted == Nothing ]
+      , [ "this text prints no Area 1 GPA, so the GPA this parse computed is checked against nothing"
+        | gpaPrinted == Nothing, gpaCalc /= Nothing ]
+      ]
     capture :: String -> Maybe String
     capture re = case getAllTextSubmatches (text =~ re) :: [String] of
       [_, x] -> Just x
@@ -459,24 +475,47 @@ foothillDoc text rows = do
       ws = words (drop 1 rest)
       first = case ws of w : _ -> w; [] -> ""
       middle = unwords (drop 1 ws)
-      keys = sortOn (\(y, q) -> (y, fromMaybe 9 (lookup q (zip quarters [0 :: Int ..])))) (nub [(rwYear r, rwQuarter r) | r <- rows])
-      ident r = (rwSubject r, rwNumber r, rwYear r, rwQuarter r)
-      keep = dedupe [] rows
-      dedupe _ [] = []
-      dedupe seen (r : rs)
-        | rwSection r == "In-progress", ident r `elem` seen = dedupe seen rs
-        | rwSection r == "In-progress" = r : dedupe seen rs
-        | otherwise = r : dedupe (ident r : seen) rs
-      session (y, q) = PescSession (show y ++ "-" ++ sessionMonth q) (sessionSuffix q) (q ++ " " ++ show y)
-        [ PescCourse (rwSubject r) (rwNumber r) (rwTitle r) (rwGrade r) (rwUnits r) (rwUnits r) Nothing
-        | r <- keep, rwYear r == y, rwQuarter r == q ] Nothing
   pure PescDoc
     { pdDocumentId = "FOOTHILL-" ++ sid ++ "-audit-" ++ ymd
     , pdSource = "Foothill College (Degree Works audit, not a transcript)"
     , pdDestination = first ++ " " ++ lastName ++ " (personal record)"
     , pdPersonId = sid, pdFirst = first, pdMiddle = middle, pdLast = lastName
     , pdCareer = PescSummary Nothing Nothing gpa Nothing Nothing
-    , pdSessions = map session keys }
+    , pdSessions = auditSessions rows }
+
+-- | The same document for a copy that carries no header at all.
+--
+-- The printed worksheet puts the student id, the name, the audit date and the overall GPA in page
+-- furniture; the text a browser gives back when the worksheet is selected and copied has none of
+-- them, so 'header' refuses it. The course history is still there, and it is the only part of this
+-- document anything downstream reads, so it is worth building without an identity rather than
+-- refusing it. The fields that would carry one are left empty on purpose: a record with no name in
+-- it is the correct rendering of a copy with no name in it.
+anonymousDoc :: [Row] -> PescDoc
+anonymousDoc rows = PescDoc
+  { pdDocumentId = "FOOTHILL-audit-copy-no-header"
+  , pdSource = "Foothill College (Degree Works audit copied from the web worksheet, not a transcript)"
+  , pdDestination = "the student (personal record)"
+  , pdPersonId = "", pdFirst = "", pdMiddle = "", pdLast = ""
+  , pdCareer = PescSummary Nothing Nothing "" Nothing Nothing
+  , pdSessions = auditSessions rows }
+
+-- | The course history as PESC sessions, oldest first. An In-progress row repeats a course already
+-- listed under its requirement block; the repeat is dropped.
+auditSessions :: [Row] -> [PescSession]
+auditSessions rows = map session keys
+  where
+    keys = sortOn (\(y, q) -> (y, fromMaybe 9 (lookup q (zip quarters [0 :: Int ..])))) (nub [(rwYear r, rwQuarter r) | r <- rows])
+    ident r = (rwSubject r, rwNumber r, rwYear r, rwQuarter r)
+    keep = dedupe [] rows
+    dedupe _ [] = []
+    dedupe seen (r : rs)
+      | rwSection r == "In-progress", ident r `elem` seen = dedupe seen rs
+      | rwSection r == "In-progress" = r : dedupe seen rs
+      | otherwise = r : dedupe (ident r : seen) rs
+    session (y, q) = PescSession (show y ++ "-" ++ sessionMonth q) (sessionSuffix q) (q ++ " " ++ show y)
+      [ PescCourse (rwSubject r) (rwNumber r) (rwTitle r) (rwGrade r) (rwUnits r) (rwUnits r) Nothing
+      | r <- keep, rwYear r == y, rwQuarter r == q ] Nothing
 
 -- ---------------------------------------------------------------------------------------------
 -- Commands
