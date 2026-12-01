@@ -18,16 +18,20 @@ module Ingest.Catalog
   , declaredUnits
   , declaredTotal
   , isCode
+  , Program (..)
+  , programDocument
+  , catalogIndex
+  , programLines
   , ingestCatalog
   , listPrograms
   ) where
 
-import Data.Aeson (object, (.=), encode)
+import Data.Aeson (Value, object, (.=), encode)
 import qualified Data.ByteString.Lazy as BL
 import Data.Char (isAlpha, isDigit, isLower, isUpper, toLower)
 import Data.List (isPrefixOf, nub, sort, stripPrefix)
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
-import Data.Time (defaultTimeLocale, formatTime, getCurrentTime)
+import Data.Time (UTCTime, defaultTimeLocale, formatTime, getCurrentTime)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath (takeDirectory)
 import Text.HTML.TagSoup
@@ -179,36 +183,56 @@ unitCheck declared parsed blank = case declared of
   where
     blankNote = if blank == 0 then "" else " (" ++ show blank ++ " slot(s) with no printed unit figure)"
 
+-- | What a program page comes to, with nothing fetched and nothing written: the JSON
+-- data/programs/<slug>.json holds, the slots in it, and whether the parse accounts for the units
+-- the page declares.
+data Program = Program
+  { pgDocument :: Value
+  , pgSlots :: [Slot]
+  , pgCheck :: String
+  }
+
+-- | A program page as the file that records it. Pure: 'ingestCatalog' fetches the page and writes
+-- the file around this. @source@ and @fetched@ are provenance the page itself cannot say.
+programDocument :: String -> String -> UTCTime -> [String] -> Either String Program
+programDocument slug source fetched ls = do
+  (sl, parsed, blank) <- parseCatalog ls
+  if null sl then Left "no course list found" else Right ()
+  let check = unitCheck (declaredTotal ls) parsed blank
+  pure Program
+    { pgDocument = object
+        [ "program" .= slug, "source" .= source
+        , "fetched" .= formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00" fetched
+        , "declared_units" .= declaredUnits ls, "parsed_units" .= parsed, "unit_check" .= check
+        , "slots" .= sl ]
+    , pgSlots = sl
+    , pgCheck = check
+    }
+
 -- | Fetch (or read) a program page and write data/programs/<slug>.json.
 ingestCatalog :: String -> FilePath -> Maybe String -> IO ()
 ingestCatalog slug out override = do
   let url = fromMaybe (pageUrl slug) override
   page <- fetchText url
-  let ls = pageLines page
-  (sl, parsed, blank) <- either (\e -> fail (url ++ ": " ++ e)) pure (parseCatalog ls)
-  if null sl then fail (url ++ ": no course list found") else pure ()
   now <- getCurrentTime
+  let ls = pageLines page
+  pg <- either (\e -> fail (url ++ ": " ++ e)) pure (programDocument slug url now ls)
   createDirectoryIfMissing True (takeDirectory out)
-  let check = unitCheck (declaredTotal ls) parsed blank
-  BL.writeFile out (encode (object
-    [ "program" .= slug, "source" .= url
-    , "fetched" .= formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00" now
-    , "declared_units" .= declaredUnits ls, "parsed_units" .= parsed, "unit_check" .= check
-    , "slots" .= sl ]))
-  putStrLn (slug ++ ": declared units: " ++ declaredUnits ls ++ "; " ++ check ++ "; " ++ show (length sl) ++ " slots; "
+  BL.writeFile out (encode (pgDocument pg))
+  let sl = pgSlots pg
+  putStrLn (slug ++ ": declared units: " ++ declaredUnits ls ++ "; " ++ pgCheck pg ++ "; " ++ show (length sl) ++ " slots; "
             ++ concatMap (\s -> slId s ++ "x" ++ show (slCount s) ++ "(" ++ show (length (slCodes s)) ++ ") ") sl)
   putStrLn ("wrote " ++ out)
 
--- | slug<TAB>title for every program linked from the catalog index.
-listPrograms :: Maybe String -> IO ()
-listPrograms override = do
-  page <- fetchText (fromMaybe "https://catalog.foothill.edu/degrees-certificates/" override)
-  let tags = parsePage page
-      anchors = [ (slug, textOf (elementTags "a" ts))
-                | ts@(TagOpen "a" attrs : _) <- tailsOf tags, Just href <- [lookup "href" attrs], Just slug <- [slugOf href] ]
-      uniq = foldr (\(s, t) acc -> if null t || any ((== s) . fst) acc then acc else (s, t) : acc) [] (reverse anchors)
-  mapM_ (\(s, t) -> putStrLn (s ++ "\t" ++ t)) (sort (reverse uniq))
+-- | (slug, title) for every program linked from the catalog index page, by slug. Pure: give it the
+-- page's HTML. The first anchor for a slug wins; anchors with no text are dropped.
+catalogIndex :: String -> [(String, String)]
+catalogIndex page = sort (reverse uniq)
   where
+    tags = parsePage page
+    anchors = [ (slug, textOf (elementTags "a" ts))
+              | ts@(TagOpen "a" attrs : _) <- tailsOf tags, Just href <- [lookup "href" attrs], Just slug <- [slugOf href] ]
+    uniq = foldr (\(s, t) acc -> if null t || any ((== s) . fst) acc then acc else (s, t) : acc) [] (reverse anchors)
     tailsOf [] = []
     tailsOf xs@(_ : rest) = xs : tailsOf rest
     slugOf href =
@@ -218,3 +242,13 @@ listPrograms override = do
              (s, "/") | not (null s), all (\c -> isAlpha c && isLower c || isDigit c || c == '-') s -> Just s
              _ -> Nothing
            Nothing -> Nothing
+
+-- | How the index is printed: slug<TAB>title, one line per program.
+programLines :: [(String, String)] -> [String]
+programLines = map (\(s, t) -> s ++ "\t" ++ t)
+
+-- | slug<TAB>title for every program linked from the catalog index.
+listPrograms :: Maybe String -> IO ()
+listPrograms override = do
+  page <- fetchText (fromMaybe "https://catalog.foothill.edu/degrees-certificates/" override)
+  mapM_ putStrLn (programLines (catalogIndex page))
