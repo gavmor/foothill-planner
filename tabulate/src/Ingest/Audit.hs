@@ -415,7 +415,7 @@ reconcile rows printed text = (bad, notes)
     bad = blockChecks ++ totalCheck ++ gpaCheck
     notes = concat
       [ [ "Overall GPA is printed but cannot be recomputed: the audit lists F/W courses with 0 units, so the F-grade attempted units behind the GPA are not shown." ]
-      , [ "this text prints no \"Units required / Units applied\" line, so the " ++ show applied
+      , [ "this text prints no \"Units required / Units applied\" line, so the " ++ decStr applied
           ++ " units this parse applied are checked against nothing"
         | totalPrinted == Nothing ]
       , [ "this text prints no Area 1 GPA, so the GPA this parse computed is checked against nothing"

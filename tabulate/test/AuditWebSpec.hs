@@ -291,7 +291,7 @@ auditWebTests = testGroup "a Degree Works worksheet copied out of a browser (inv
           let (rows, printed) = parseRows geOnly
               (_, notes) = reconcile rows printed geOnly
           assertBool ("expected a note about the unit total, got " ++ show notes)
-            (any ("Units required / Units applied" `isInfixOf`) notes)
+            (any ("this text prints no \"Units required / Units applied\" line, so the 0 units" `isInfixOf`) notes)
       , testCase "a printed total that really disagrees is still a discrepancy" $ do
           let text = geOnly ++ "\nUnits required: 90   Units applied: 77\n"
               (rows, printed) = parseRows text
