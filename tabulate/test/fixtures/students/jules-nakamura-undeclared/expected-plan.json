@@ -1,0 +1,312 @@
+{
+  "courses_that_must_appear": {},
+  "derived_from": [
+    "data/programs/undeclared-ge-only.json (the major's slots and counts)",
+    "the Cal-GETC slots in requirements.json (what the audit still lists as needed)",
+    "data/schedule-*.json (which of a slot's courses are offered, their units and prerequisites)",
+    "Capacity.estimateCapacity over foothill.pesc.xml (the per-term unit cap)"
+  ],
+  "edge_cases": [
+    "no major at all: the program contributes zero slots, so only the Cal-GETC pattern and the degree's 90 units remain. Nothing in the planner may assume a major exists",
+    "a 10-unit cap, the lowest of any fixture, because the record's best quarter was 10 units",
+    "exactly two quarters went well, the minimum Capacity.defaultRules will state a cap from",
+    "Area 4 needs two classes from two different subjects, with none held yet",
+    "CHEM 1A fills Area 5 Physical Sciences and the Area 5 lab at once"
+  ],
+  "fixture": "jules-nakamura-undeclared",
+  "held": [
+    "COMM C1000",
+    "ENGL C1000",
+    "ETHN 5",
+    "MATH 48A"
+  ],
+  "not_derived_from": "the planner's current output; nothing here was read back off a run",
+  "notes": [
+    "Every slot here is GE, so the planner's GE beam (Planner.options keeps six options per GE slot) is the only search path: a fixture that exercises it on its own.",
+    "The witness plan leaves no slot open, but 90 degree units are still a long way off: 19 earned plus 42 planned is 61, so River reports the rest as free electives."
+  ],
+  "prerequisite_order_required": [
+    {
+      "after": "ENGL C1001",
+      "before": "ENGL C1000"
+    },
+    {
+      "after": "MATH 48B",
+      "before": "MATH 48A"
+    },
+    {
+      "after": "MATH 48C",
+      "before": "MATH 48B"
+    }
+  ],
+  "program": "undeclared-ge-only",
+  "program_file": "data/programs/undeclared-ge-only.json",
+  "slots_already_satisfied": {
+    "1A": [
+      "ENGL C1000"
+    ],
+    "6": [
+      "ETHN 5"
+    ]
+  },
+  "slots_open": [
+    {
+      "codes": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "writing",
+      "id": "1B",
+      "label": "Area 1B: Critical Thinking-English Composition",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ]
+    },
+    {
+      "codes": [
+        "C S 18",
+        "MATH 1A",
+        "MATH 1AH",
+        "MATH 48C",
+        "PSYC 7",
+        "STAT C1000"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "math",
+      "id": "2",
+      "label": "Area 2: Math Concepts & Quantitative Reasoning",
+      "never_offered_in_horizon": [
+        "C S 18"
+      ],
+      "offered_in_horizon": [
+        "MATH 1A",
+        "MATH 1AH",
+        "MATH 48C",
+        "PSYC 7",
+        "STAT C1000"
+      ]
+    },
+    {
+      "codes": [
+        "ART 1",
+        "ART 2A",
+        "DANC 10",
+        "MDIA 1",
+        "MDIA 1H"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "3-arts",
+      "label": "Area 3: Arts",
+      "never_offered_in_horizon": [
+        "MDIA 1H"
+      ],
+      "offered_in_horizon": [
+        "ART 1",
+        "ART 2A",
+        "DANC 10",
+        "MDIA 1"
+      ]
+    },
+    {
+      "codes": [
+        "ENGL 34C",
+        "HUMN 10",
+        "PHIL 1",
+        "PHIL 4"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "3-hum",
+      "label": "Area 3: Humanities",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGL 34C",
+        "HUMN 10",
+        "PHIL 1",
+        "PHIL 4"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 2A",
+        "ECON 1A",
+        "POLS C1000",
+        "PSYC C1000",
+        "SOC 1"
+      ],
+      "count": 2,
+      "distinct_subjects": true,
+      "group": "ge",
+      "id": "4",
+      "label": "Area 4: Social & Behavioral Sciences (2 disciplines)",
+      "never_offered_in_horizon": [
+        "ECON 1A"
+      ],
+      "offered_in_horizon": [
+        "ANTH 2A",
+        "POLS C1000",
+        "PSYC C1000",
+        "SOC 1"
+      ]
+    },
+    {
+      "codes": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-phys",
+      "label": "Area 5: Physical Sciences",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 1",
+        "BIOL 1A",
+        "BIOL 10",
+        "BIOL 14"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-bio",
+      "label": "Area 5: Biological Sciences",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ANTH 1",
+        "BIOL 10",
+        "BIOL 14",
+        "BIOL 1A"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-lab",
+      "label": "Area 5: Science Laboratory",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ]
+    }
+  ],
+  "slots_unfillable_in_horizon": [],
+  "units": {
+    "cap_basis": "heaviest quarter that went well: Winter 2026, Spring 2026",
+    "cap_per_term": 10.0,
+    "degree_units": 90,
+    "earned": 19.0,
+    "min_terms_by_units": 8,
+    "remaining": 71.0
+  },
+  "witness_plan": {
+    "slots_still_open_after": [],
+    "terms": [
+      {
+        "courses": [
+          {
+            "code": "ENGL C1001",
+            "units": 5.0
+          },
+          {
+            "code": "MATH 48B",
+            "units": 5.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2027",
+        "units": 10.0
+      },
+      {
+        "courses": [
+          {
+            "code": "MATH 48C",
+            "units": 5.0
+          },
+          {
+            "code": "MDIA 1",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027S.json",
+        "term": "Spring 2027",
+        "units": 9.0
+      },
+      {
+        "courses": [
+          {
+            "code": "CHEM 1A",
+            "units": 5.0
+          },
+          {
+            "code": "HUMN 10",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2025F.json",
+        "term": "Fall 2027",
+        "units": 9.0
+      },
+      {
+        "courses": [
+          {
+            "code": "SOC 1",
+            "units": 5.0
+          },
+          {
+            "code": "ANTH 1",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2028",
+        "units": 9.0
+      },
+      {
+        "courses": [
+          {
+            "code": "PSYC C1000",
+            "units": 5.0
+          }
+        ],
+        "schedule": "data/schedule-2027S.json",
+        "term": "Spring 2028",
+        "units": 5.0
+      }
+    ],
+    "total_planned_units": 42.0,
+    "what_it_is": "one assignment of courses to quarters that satisfies every rule above: each course offered that quarter, no quarter over the cap, every prerequisite held or taken strictly earlier. The planner may choose a different assignment; the invariants above are what must hold."
+  }
+}

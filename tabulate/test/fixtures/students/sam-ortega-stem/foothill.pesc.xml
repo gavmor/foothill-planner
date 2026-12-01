@@ -1,0 +1,27 @@
+<?xml version='1.0' ?>
+<ColTrn:CollegeTranscript xmlns:ColTrn="urn:org:pesc:message:CollegeTranscript:v1.8.0">
+  <TransmissionData>
+    <Source><Organization><OrganizationName>Foothill College (fictional student Sam Ortega)</OrganizationName></Organization></Source>
+  </TransmissionData>
+  <Student>
+    <AcademicRecord>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Fall 2024</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>MATH</CourseSubjectAbbreviation><CourseNumber>48B</CourseNumber><CourseTitle>PRECALCULUS II</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>ENGL</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>COLLEGE COMPOSITION</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>ETHN</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>INTRODUCTION TO ETHNIC STUDIES</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Winter 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>MATH</CourseSubjectAbbreviation><CourseNumber>48C</CourseNumber><CourseTitle>PRECALCULUS III</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>PHIL</CourseSubjectAbbreviation><CourseNumber>4</CourseNumber><CourseTitle>INTRODUCTION TO ETHICS</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>ANTH</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>PHYSICAL ANTHROPOLOGY</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Spring 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>COMM</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>PUBLIC SPEAKING</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>BIOL</CourseSubjectAbbreviation><CourseNumber>10</CourseNumber><CourseTitle>INTRODUCTION TO BIOLOGY</CourseTitle></Course>
+      </AcademicSession>
+    </AcademicRecord>
+  </Student>
+</ColTrn:CollegeTranscript>

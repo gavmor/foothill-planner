@@ -1,0 +1,222 @@
+Fictional Degree Works audit for Rafa Delacroix (no real student appears in this file).
+Shape: the same audit as audit-layout.txt, but as the text comes out when the Degree Works *web*
+worksheet is selected and pasted rather than printed to PDF: the wording is the same, each cell
+lands on its own line, and the two-column page geometry (label left, "Still needed" list right,
+continuations indented past column 40) is gone.
+
+This file models the web shape; it was not captured from a live Degree Works dashboard, so treat
+the exact line breaks as illustrative.  What it pins is only this: with no fixed-width gutter and
+no label and status sharing a line, Ingest.Audit's layout-anchored regexes have nothing to match.
+
+Student name
+Delacroix, Rafa
+Student ID
+99000103
+Degree
+AA Transfer Degree - FH
+Audit date
+10/24/2026 10:34 PM
+Overall GPA
+3.56
+
+Degree - Associate in Arts Transfer
+INCOMPLETE
+Units required: 90
+Units applied: 27
+Catalog year: 2026-2027
+GPA: 3.56
+
+Cal-GETC
+Still needed:
+See California GE Transfer Curriculum, FH section
+
+Major Requirements
+Still needed:
+See Theatre Arts for Transfer section
+
+AREA 1 - ENGLISH COMMUNICATION
+INCOMPLETE
+Units required: 12
+Units applied: 5
+Catalog year: 2026-2027
+GPA: 3.70
+
+Area 1A: English Composition
+Still needed:
+4 to 5 Units and 1 Class in ENGL C1000 or C1000H or ESLL F026.
+
+Area 1B: Critical Thinking-English Composition
+Still needed:
+4 to 5 Units in ENGL C1003 or C1003H or C1001 or C1001H or PHIL F001.
+
+Area 1C: Oral Communication
+COMM F004.
+GROUP DISCUSSION
+A-
+5
+2024 Fall
+Foothill
+
+AREA 2 - MATH CONCEPTS & QUANTITATIVE REASONING
+INCOMPLETE
+Units required: 4
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+AREA 2 - MATHEMATICAL CONCEPTS & QUANTITATIVE REASONING
+Still needed:
+1 Class in C_S F018. or MATH F001A or F01AH or F048C or PSYC F007. or STAT C1000
+
+AREA 3 - ARTS & HUMANITIES
+INCOMPLETE
+Units required: 8
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+Arts
+Still needed:
+4 Units in ART F001. or F002A or DANC F010. or MDIA F001. or F001H
+
+Humanities
+Still needed:
+4 Units in ENGL F034C or HUMN F010. or PHIL F001. or F004.
+
+AREA 4 - SOCIAL & BEHAVIORAL SCIENCES
+INCOMPLETE
+Units required: 8
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+AREA 4 - SOCIAL & BEHAVIORAL SCIENCES
+Still needed:
+2 Classes in ANTH F002A or ECON F001A or POLS C1000 or PSYC C1000 or SOC F001.
+NOTE: Two academic disciplines are required.
+
+AREA 5 - PHYSICAL & BIOLOGICAL SCIENCES
+INCOMPLETE
+Units required: 9
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+Physical Sciences
+Still needed:
+1 Class in ASTR F010A or CHEM F001A or GEOG F001. or PHYS F002A
+
+Biological Sciences
+Still needed:
+1 Class in ANTH F001. or BIOL F001A or F010. or F014.
+
+Science Laboratory Courses
+Still needed:
+1 Class in ANTH F001L or BIOL F001A or CHEM F001A
+
+AREA 6 - ETHNIC STUDIES
+INCOMPLETE
+Units required: 4
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+Area 6- Ethnic Studies
+Still needed:
+1 Class in ETHN F001. or F002. or F003. or F004. or F005.
+
+Theatre Arts for Transfer
+INCOMPLETE
+Units required: 28
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+Intro to Theatre/Dramatic Lit
+Still needed:
+1 Class in THTR F001. or F002A
+
+Acting I
+Still needed:
+1 Class in THTR F020A
+
+Performance/Technical Theatre Production
+Still needed:
+1 Class in THTR F049A or F045A or F047A
+
+Support Courses: 16-18 units
+Still needed:
+4 Classes in THTR F020B or F021A or F025. or F027. or F040A
+
+Electives
+Units applied: 22
+Classes applied: 5
+
+Course
+Title
+Grade
+Units
+Term
+
+ART F004A
+ART HISTORY: PREHISTORIC TO GOTHIC
+A
+4
+2024 Fall
+Foothill
+
+ART F004B
+ART HISTORY: RENAISSANCE TO MODERN
+B+
+4
+2025 Winter
+Foothill
+
+ART F004D
+ART HISTORY: ARTS OF ASIA
+B
+4
+2025 Spring
+Foothill
+
+MATH F048A
+PRECALCULUS I
+B+
+5
+2024 Fall
+Foothill
+
+MATH F048B
+PRECALCULUS II
+A
+5
+2025 Winter
+Foothill
+
+Not Counted
+Units applied: 0
+Classes applied: 1
+
+Course
+Title
+Grade
+Units
+Term
+
+THTR F001.
+INTRODUCTION TO THEATRE
+W
+0
+2025 Spring
+Foothill
+
+In-progress
+Units applied: 0
+Classes applied: 0
+
+Course
+Title
+Grade
+Units
+Term
+

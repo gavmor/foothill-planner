@@ -1,0 +1,52 @@
+{
+  "degree": "AS Transfer Degree - FH",
+  "edge_cases": [
+    "one slot left: the plan is a single class in the first planned quarter, and every later quarter is empty - River must not pad them with filler",
+    "requirements met but the degree's 90 units not: 79 earned plus 4 planned is 83, so the remaining 7 units are free electives (River.scOther), not a named class",
+    "MDIA 52 is on the record but in no schedule snapshot: a held course the schedule cannot confirm, which must still count as held",
+    "every Cal-GETC slot is already satisfied, so requirements.json carries no GE slots at all",
+    "two courses satisfy Area 5 Physical Sciences and two satisfy the lab: a slot can be over-satisfied without becoming an error"
+  ],
+  "fictional": true,
+  "files": {
+    "assumptions": "ucsc-assumptions.toml",
+    "audit_layout": "audit-layout.txt",
+    "audit_web": "audit-web.txt",
+    "expected_plan": "expected-plan.json",
+    "foothill_transcript": "foothill.pesc.xml",
+    "preferences": "preferences.toml",
+    "requirements": "requirements.json",
+    "ucsc_transcript": "ucsc.pesc.xml"
+  },
+  "fixture": "terrence-ngo-nearly-done",
+  "horizon": [
+    "Winter 2027",
+    "Spring 2027",
+    "Fall 2027",
+    "Winter 2028",
+    "Spring 2028",
+    "Fall 2028",
+    "Winter 2029",
+    "Spring 2029"
+  ],
+  "ingest_audit_today": {
+    "audit-layout.txt": {
+      "foothillDoc": "builds a PESC document, one session per quarter",
+      "parseRows": "18 rows",
+      "reconcile": "Area 1 GPA not checkable: Ingest.Audit.reconcile's regex is anchored on an INCOMPLETE Area 1 header, and this block is COMPLETE. The block unit totals, class counts and total units applied all reconcile.",
+      "requirementSlots": "refused: no 'AREA 1 - ENGLISH COMMUNICATION  INCOMPLETE' header (this student has finished Area 1, so the block prints COMPLETE)"
+    },
+    "audit-web.txt": {
+      "parseRows": "0 rows: one cell per line, so there are no two-space field separators",
+      "reconcile": "nothing to reconcile",
+      "requirementSlots": "refused: no 'AREA 1 - ENGLISH COMMUNICATION  INCOMPLETE' header (no block header and status share a line in the web shape)"
+    },
+    "note": "observed by running this commit's Ingest.Audit over these files; 'refused' records a limitation of the parser, not of the fixture"
+  },
+  "major_title": "Film, Television & Electronic Media for Transfer",
+  "program": "film-television-electronic-media-ast",
+  "program_file": "data/programs/film-television-electronic-media-ast.json",
+  "program_source": "data/programs/film-television-electronic-media-ast.json, ingested from the catalog",
+  "student": "Terrence Ngo (fictional)",
+  "student_id": "99000106"
+}

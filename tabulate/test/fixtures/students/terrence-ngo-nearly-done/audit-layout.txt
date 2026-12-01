@@ -1,0 +1,133 @@
+Fictional Degree Works audit for Terrence Ngo (no real student appears in this file).
+Shape: `pdftotext -layout` output of the printed PDF worksheet, i.e. a two-column page where the
+requirement label sits at the left and its "Still needed" list at the right, and a wrapped list
+continues on lines indented past column 40.  Ingest.Audit is written against exactly this shape.
+
+         Foothill - De Anza District                                                                 Ngo, Terrence - 99000106
+
+
+Foothill - De Anza District
+
+                                                                                 Degree progress
+Student name                 Ngo, Terrence
+                                                                                                                            Overall GPA
+Student ID                   99000106
+
+Degree                       AS Transfer Degree - FH
+                                                                                        100%                      88%                       3.59
+Audit date                   10/24/2026 10:34 PM
+                                                                                     Requirements                  Units
+
+
+
+
+Level Foothill Undergraduate Major Film, Television & Electronic Media for Transfer FH College Foothill College
+
+
+
+
+Degree - Associate in Science Transfer                                 INCOMPLETE
+
+Units required: 90      Units applied: 79    Catalog year: 2026-2027          GPA: 3.59
+
+
+
+   Cal-GETC                                           Still needed:      See California GE Transfer Curriculum, FH section
+
+
+   Major Requirements                                 Still needed:      See Film, Television & Electronic Media for Transfer section
+
+
+
+
+AREA 1 - ENGLISH COMMUNICATION                                                 COMPLETE
+
+Units required: 12      Units applied: 15    Catalog year: 2026-2027          GPA: 3.80
+
+   English Communication
+
+
+     Area 1A: English Composition                     ENGL C1000       COLLEGE COMPOSITION                            A         5     2024        Fall
+                                                                                                                                    Foothill
+
+     Area 1B: Critical Thinking-English Composition   ENGL C1001       CRITICAL THINKING & WRITING                    A-        5     2025        Winter
+                                                                                                                                    Foothill
+
+     Area 1C: Oral Communication                      COMM C1000       PUBLIC SPEAKING                                A-        5     2025        Winter
+                                                                                                                                    Foothill
+
+
+
+
+Film, Television & Electronic Media for Transfer     INCOMPLETE
+
+Units required: 29      Units applied: 25    Catalog year: 2026-2027          GPA: 0.00
+
+
+
+
+     List C: one course                               Still needed:      1 Class in MDIA F002B or F002C or F005. or F008A or F008B or F011. or F011H
+                                                                         or F012. or F013. or F030. or F031.
+
+
+
+
+Electives              Units applied: 64           Classes applied: 15
+
+Course                     Title                                                               Grade        Units          Term                                           Repeated
+
+
+ANTH F001L                 PHYSICAL ANTHROPOLOGY LAB                                           A            1              2026 Spring Foothill
+
+BIOL F010.                 INTRODUCTION TO BIOLOGY                                             A-           5              2026 Winter Foothill
+
+CHEM F001A                 GENERAL CHEMISTRY                                                   B            5              2026 Spring Foothill
+
+COMM F005.                 MASS COMMUNICATION                                                  B+           5              2025 Winter Foothill
+
+ETHN F001.                 INTRODUCTION TO ETHNIC STUDIES                                      B+           4              2024 Fall Foothill
+
+GEOG F001.                 PHYSICAL GEOGRAPHY                                                  A-           5              2025 Fall Foothill
+
+HUMN F010.                 WORLD MYTHOLOGY                                                     A            4              2026 Spring Foothill
+
+MATH F048C                 PRECALCULUS III                                                     B+           5              2025 Spring Foothill
+
+MDIA F001.                 INTRODUCTION TO FILM STUDIES                                        A-           4              2024 Fall Foothill
+
+MDIA F020.                 DIGITAL VIDEO PRODUCTION                                            B+           4              2025 Fall Foothill
+
+MDIA F002A                 FILM HISTORY I                                                      B+           4              2026 Winter Foothill
+
+MDIA F052.                 SCREENWRITING FOR NARRATIVE MEDIA                                   A            4              2025 Fall Foothill
+
+MDIA F081B                 MEDIA FIELD PRODUCTION                                              A            4              2026 Winter Foothill
+
+PSYC C1000                 GENERAL PSYCHOLOGY                                                  A            5              2025 Spring Foothill
+
+SOC F001.                  INTRODUCTION TO SOCIOLOGY                                           B            5              2025 Spring Foothill
+
+
+
+
+Not Counted            Units applied: 0            Classes applied: 0
+
+Course                     Title                                                               Grade        Units          Term                                           Repeated
+
+
+
+
+
+In-progress            Units applied: 0            Classes applied: 0
+
+Course                     Title                                                               Grade        Units          Term                                           Repeated
+
+
+
+
+
+Legend
+           Complete                                                                                            Not complete
+
+Disclaimer
+This fictional audit exists only so the parser has something to read in the test suite.
