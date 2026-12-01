@@ -1,22 +1,27 @@
--- | What Ingest.Audit can and cannot read, on fictional audits only (test/fixtures/pat).
+-- | What Ingest.Audit reads, on fictional audits only (test/fixtures/pat).
 --
--- The parser is written against `pdftotext -layout` output of the printed Degree Works worksheet:
--- a two-column page whose continuation lines are indented past column 40 (Ingest.Audit.rightColumn),
--- with a requirement table (Ingest.Audit.slotTable) that names Theatre Arts requirements only.
--- These tests pin both limits, so the extension work has a failing-to-passing target to aim at.
+-- No major is named in the parser, so these tests check the two things that must hold for every
+-- programme: the General Education areas come from the rules file (data/audit-slot-rules.json) and
+-- every other requirement is read off the audit's own label under the neutral group "major". Both
+-- shapes of audit text are read: the printed `pdftotext -layout` worksheet and the column-free text
+-- copied out of the Degree Works web worksheet.
 module AuditFormatSpec (auditFormatTests) where
 
 import Data.Char (isSpace)
-import Data.List (isInfixOf)
+import Data.List (nub, sort)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
+import Test.Tasty.HUnit (assertEqual, assertFailure, testCase)
 
-import Ingest.Audit (Row (..), foothillDoc, parseRows, reconcile, requirementSlots)
+import Ingest.Audit (Row (..), SlotRule, foothillDoc, loadSlotRules, parseRows, reconcile, requirementSlots, slotRulesPath, unmatchedRules)
 import Ingest.Pesc (PescDoc (..), PescSession (..))
 import Requirements (Slot (..))
+import TestPaths (testData)
 
 fixture :: FilePath -> IO String
 fixture name = readFile ("test/fixtures/pat/" ++ name)
+
+rules :: IO [SlotRule]
+rules = loadSlotRules (slotRulesPath testData)
 
 theatreLayout, mediaLayout, mediaWeb :: FilePath
 theatreLayout = "audit-theatre-layout.txt"
@@ -30,16 +35,24 @@ unaligned = unlines . map (dropWhile isSpace) . lines
 codesOf :: [Slot] -> String -> [String]
 codesOf ss sid = concat [slCodes s | s <- ss, slId s == sid]
 
+geIds :: [String]
+geIds = ["1A", "1B", "2", "3-arts", "3-hum", "4", "5-phys", "5-bio", "5-lab", "6"]
+
 auditFormatTests :: TestTree
 auditFormatTests = testGroup "Degree Works audit formats (fictional audits)"
-  [ testGroup "pdftotext -layout, theatre major: the format the parser was written for"
-      [ testCase "every requirement in the slot table is found" $ do
+  [ testGroup "pdftotext -layout, a Theatre major"
+      [ testCase "the GE areas come from the rules, the major requirements from the audit's own labels" $ do
           ss <- slots theatreLayout
-          assertEqual "slots" 14 (length ss)
-          assertEqual "ids"
-            ["1A", "1B", "2", "3-arts", "3-hum", "4", "5-phys", "5-bio", "5-lab", "6",
-             "major-intro", "major-acting", "major-prod", "major-support"]
-            (map slId ss)
+          assertEqual "general education" geIds [slId s | s <- ss, slGroup s /= "major"]
+          assertEqual "the major, named by the audit and grouped neutrally"
+            [ ("major-intro-to-theatre-dramatic-lit", "major")
+            , ("major-acting-i", "major")
+            , ("major-performance-technical-theatre-production", "major")
+            , ("major-support-courses-16-18-units", "major") ]
+            [(slId s, slGroup s) | s <- ss, slGroup s == "major"]
+      , testCase "no slot carries the student's major as its group" $ do
+          ss <- slots theatreLayout
+          assertEqual "groups" ["ge", "major", "math", "writing"] (sort (nub (map slGroup ss)))
       , testCase "Area 2 keeps the codes that wrapped onto the indented continuation line" $ do
           ss <- slots theatreLayout
           assertEqual "codes"
@@ -47,7 +60,13 @@ auditFormatTests = testGroup "Degree Works audit formats (fictional audits)"
             (codesOf ss "2")
       , testCase "Support Courses needs four classes" $ do
           ss <- slots theatreLayout
-          assertEqual "count" [4] [slCount s | s <- ss, slId s == "major-support"]
+          assertEqual "count" [4] [slCount s | s <- ss, slId s == "major-support-courses-16-18-units"]
+      , testCase "the audit's own NOTE, not a slot id, says two disciplines are needed" $ do
+          ss <- slots theatreLayout
+          assertEqual "distinct" ["4"] [slId s | s <- ss, slDistinct s]
+      , testCase "the audit's prose rows name no courses, so they are not requirements" $ do
+          ss <- slots theatreLayout
+          assertEqual "no Major Units or Cal-GETC slot" [] [slId s | s <- ss, null (slCodes s)]
       , testCase "the course history reconciles against the audit's own totals" $ do
           text <- fixture theatreLayout
           let (rows, printed) = parseRows text
@@ -64,27 +83,39 @@ auditFormatTests = testGroup "Degree Works audit formats (fictional audits)"
           assertEqual "sessions" ["Fall 2023", "Winter 2024", "Spring 2024"] (map ssName (pdSessions doc))
       ]
   , testGroup "the same text without the column geometry"
-      [ testCase "a wrapped course list is lost: continuation lines are read from column 40 on" $ do
+      [ testCase "the requirements are still found; only a wrapped continuation is lost" $ do
           text <- fixture theatreLayout
-          ss <- either (assertFailure . ("requirementSlots: " ++)) pure (requirementSlots (unaligned text))
-          assertEqual "Area 2 loses PSYC 7 and STAT C1000"
+          rs <- rules
+          ss <- either (assertFailure . ("requirementSlots: " ++)) pure (requirementSlots rs (unaligned text))
+          assertEqual "general education" geIds [slId s | s <- ss, slGroup s /= "major"]
+          assertEqual "Area 2 loses the codes that had wrapped"
             ["C S 18", "MATH 1A", "MATH 1AH", "MATH 48C"]
             (codesOf ss "2")
       ]
   , testGroup "a Media major in the same printed layout"
-      [ testCase "the parse stops at the first theatre-only requirement label" $ do
-          text <- fixture mediaLayout
-          case requirementSlots text of
-            Right ss -> assertFailure ("expected a failure, got " ++ show (map slId ss))
-            Left err -> assertBool ("unexpected error: " ++ err) ("major-intro" `isInfixOf` err)
+      [ testCase "it parses: the major rows are read off the audit, not matched against a table" $ do
+          ss <- slots mediaLayout
+          assertEqual "general education" geIds [slId s | s <- ss, slGroup s /= "major"]
+          assertEqual "the major"
+            [ "major-mass-communication", "major-introduction-to-film-studies"
+            , "major-screenwriting-for-narrative-media", "major-list-a-one-course-from-each-area"
+            , "major-list-b-one-course", "major-list-c-one-course" ]
+            [slId s | s <- ss, slGroup s == "major"]
+          assertEqual "List A needs two classes" [2] [slCount s | s <- ss, slId s == "major-list-a-one-course-from-each-area"]
+          assertEqual "List B's codes" ["MDIA 2A", "MDIA 3"] (codesOf ss "major-list-b-one-course")
       ]
   , testGroup "text copied out of the Degree Works web worksheet"
-      [ testCase "the requirement parse never starts: no block header and status share a line" $ do
-          text <- fixture mediaWeb
-          case requirementSlots text of
-            Right ss -> assertFailure ("expected a failure, got " ++ show (map slId ss))
-            Left err -> assertBool ("unexpected error: " ++ err) ("ENGLISH COMMUNICATION" `isInfixOf` err)
-      , testCase "no course history is recovered either: one cell per line, no field separators" $ do
+      [ testCase "the same requirements are read from the column-free text" $ do
+          web <- slots mediaWeb
+          printed <- slots mediaLayout
+          assertEqual "the same slots, with the same codes"
+            [(slId s, slCount s, slCodes s) | s <- printed]
+            [(slId s, slCount s, slCodes s) | s <- web]
+      , testCase "an area the audit does not still need is reported, not fatal" $ do
+          ss <- slots mediaWeb
+          rs <- rules
+          assertEqual "Area 1C is met, so no rule matched it" ["1C"] (unmatchedRules rs ss)
+      , testCase "no course history is recovered: one cell per line, no field separators" $ do
           text <- fixture mediaWeb
           let (rows, printed) = parseRows text
           assertEqual "rows" 0 (length rows)
@@ -94,4 +125,5 @@ auditFormatTests = testGroup "Degree Works audit formats (fictional audits)"
   where
     slots name = do
       text <- fixture name
-      either (assertFailure . ("requirementSlots: " ++)) pure (requirementSlots text)
+      rs <- rules
+      either (assertFailure . ("requirementSlots: " ++)) pure (requirementSlots rs text)

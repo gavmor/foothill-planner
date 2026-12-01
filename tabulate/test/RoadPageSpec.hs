@@ -9,12 +9,14 @@ import Text.Read (readMaybe)
 import Text.XML.Light
 
 import PlanReport (horizonTerms, loadWorld, withCap)
+import Programs (ProgramRef (..), auditProgram)
 import River
 import RoadPage
+import TestPaths (programRef)
 
--- Theatre as things stand: 41 earned and 10 requirements to go, over five quarters, the last three projected.
+-- A fictional programme as things stand: 41 earned and 10 requirements to go, over five quarters, the last three projected.
 asIs :: River
-asIs = River "Theatre AA-T" 41 49 [] []
+asIs = River "Theatre AA-T" 0 41 49 [] []
   [ Slice "Winter 2027" [("MATH 48C", 5), ("ENGL C1000", 5)] 0 False
   , Slice "Spring 2027" [("ENGL C1003", 5), ("THTR 20A", 4)] 0 False
   , Slice "Fall 2027" [("THTR 1", 4), ("THTR 25", 4)] 0 True
@@ -25,7 +27,7 @@ asIs = River "Theatre AA-T" 41 49 [] []
 
 -- The same if Foothill accepts three UCSC courses worth 15 units: 56 counted, 8 requirements to go, three quarters.
 accepting :: River
-accepting = River "Theatre AA-T" 56 34 [] []
+accepting = River "Theatre AA-T" 0 56 34 [] []
   [ Slice "Winter 2027" [("MATH 48C", 5), ("STAT C1000", 5)] 0 False
   , Slice "Spring 2027" [("THTR 45A", 4), ("THTR 1", 4), ("THTR 20A", 4)] 0 False
   , Slice "Fall 2027" [("THTR 25", 4)] 0 True ]
@@ -234,18 +236,18 @@ roadPageTests = testGroup "Road page" ([ testCase "a letter page in points, so i
       assertBool "not cramped" (all (>= 50) gaps)
   ] ++ map (private "the real page") realTests)
 
-load :: Bool -> String -> String -> IO River
-load accepting' prog name = do
-  w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
-  fromToday <$> (if accepting' then buildRiverAccepting else buildRiver) w "../data" (prog, name)
+load :: Bool -> ProgramRef -> IO River
+load accepting' prog = do
+  w <- withCap 12 <$> (loadWorld foothillXml ucscXml =<< horizonTerms "../data")
+  fromToday <$> (if accepting' then buildRiverAccepting else buildRiver) w "../data" prog
 
 realTests :: [TestTree]
 realTests =
-  [ testCase ("the real " ++ prog ++ " page fits and reads at print size") $ do
-      a <- load False prog name
-      b <- load True prog name
+  [ testCase ("the real " ++ prSlug prog ++ " page fits and reads at print size") $ do
+      a <- load False prog
+      b <- load True prog
       e <- parsedPage (RoadPage a b 12)
       fitsAndReads e
       assertBool "ends in a degree or in what is open" (any (\t -> "Degree · " `isInfixOf` t || "Not done " `isInfixOf` t) (texts e))
       assertBool "rows not cramped" (all (>= 50) (zipWith (-) (tail (rowTops e)) (rowTops e)))
-  | (prog, name) <- [("theatre", "Theatre AA-T"), ("engineering", "Engineering AS")] ]
+  | prog <- [auditProgram, programRef "engineering"] ]

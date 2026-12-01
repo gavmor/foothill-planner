@@ -2,8 +2,10 @@
 module PlanReport
   ( World (..)
   , loadWorld
+  , listSnapshots
   , horizonTerms
   , horizonTermsFor
+  , horizonTermsFrom
   , withCap
   , scenario
   , programSlots
@@ -11,13 +13,16 @@ module PlanReport
   , passingCodes
   ) where
 
+import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath (takeDirectory)
-import Data.List (intercalate, nub)
+import Data.Char (isDigit)
+import Data.List (intercalate, isPrefixOf, isSuffixOf, nub, sortOn)
 import qualified Data.Set as S
 
 import Capacity (Capacity (..), defaultRules, estimateCapacity, loads)
 import Planner
 import Prereq
+import Programs (auditSlug, programsDir)
 import Requirements
 import Schedule
 import Transcript
@@ -33,20 +38,63 @@ data World = World
   , wCapacity    :: Capacity   -- ^ what the academic record says about units a quarter
   }
 
--- | The eight quarters to plan through, Winter 2027 to Spring 2029. Winter and Spring 2027 are published;
--- for the others the same quarter of an earlier year stands in (Fall 2025 for every Fall, since Fall 2026's
--- page does not add up; Winter and Spring 2027 for the later Winters and Springs). A forecast of what will
--- be offered, not a schedule.
-horizonTerms :: FilePath -> [(String, FilePath)]
+-- | The schedule snapshots a data directory holds, as (term code, path), earliest first.
+-- @DATA\/schedule-2027W.json@ -> @(\"2027W\", path)@. Nothing is assumed about which terms are there:
+-- a deployment that bundles 2028W gets 2028W.
+listSnapshots :: FilePath -> IO [(String, FilePath)]
+listSnapshots dataDir = do
+  there <- doesDirectoryExist dataDir
+  if not there then pure [] else do
+    names <- listDirectory dataDir
+    let codes = [ code
+                | n <- names, "schedule-" `isPrefixOf` n, ".json" `isSuffixOf` n
+                , let body = drop (length ("schedule-" :: String)) n
+                , let code = take (length body - length (".json" :: String)) body
+                , not (null code) ]
+    pure (sortOn (season . fst) [(c, dataDir ++ "/schedule-" ++ c ++ ".json") | c <- codes])
+
+-- | "2027W" -> (2027, 0, "Winter"): the year, the order within the year, and the name to print.
+season :: String -> (Int, Int, String)
+season code = (year, idx, name)
+  where
+    (digits, letters) = span isDigit code
+    year = if null digits then 0 else read digits
+    (idx, name) = case letters of
+      "W" -> (0, "Winter")
+      "S" -> (1, "Spring")
+      "U" -> (2, "Summer")
+      "M" -> (2, "Summer")
+      "F" -> (3, "Fall")
+      _ -> (4, letters)
+
+-- | The quarters to plan through, from the snapshots a deployment actually bundles. Every season
+-- present rotates in calendar order from the latest year any snapshot covers; a season whose own
+-- year is older (Foothill publishes no future Fall) stands in for that season in every later year.
+-- A forecast of what will be offered, not a schedule.
+horizonTermsFrom :: Int -> [(String, FilePath)] -> [(String, FilePath)]
+horizonTermsFrom n snaps
+  | null rotation = []
+  | otherwise =
+      [ (name ++ " " ++ show (startYear + i `div` length rotation), path)
+      | i <- [0 .. n - 1], let (name, path) = rotation !! (i `mod` length rotation) ]
+  where
+    byIdx = sortOn (\(c, _) -> let (y, i, _) = season c in (i, negate y)) snaps
+    rotation = [ (nm, p) | (idx, (nm, p)) <- firstPerIndex [ (i, (nm, p)) | (c, p) <- byIdx, let (_, i, nm) = season c ]
+               , idx >= 0 ]
+    firstPerIndex = go []
+      where
+        go _ [] = []
+        go seen ((i, v) : rest) | i `elem` seen = go seen rest
+                                | otherwise = (i, v) : go (i : seen) rest
+    startYear = maximum (0 : [y | (c, _) <- snaps, let (y, _, _) = season c])
+
+-- | The eight quarters to plan through, from the bundled snapshots.
+horizonTerms :: FilePath -> IO [(String, FilePath)]
 horizonTerms = horizonTermsFor 8
 
--- | The first n quarters from Winter 2027, in the order Winter, Spring, Fall (Foothill's summer is not
--- planned), each standing in as described above.
-horizonTermsFor :: Int -> FilePath -> [(String, FilePath)]
-horizonTermsFor n dataDir =
-  [ (season ++ " " ++ show (2027 + i `div` 3), dataDir ++ "/schedule-" ++ file ++ ".json")
-  | i <- [0 .. n - 1]
-  , let (season, file) = [("Winter", "2027W"), ("Spring", "2027S"), ("Fall", "2025F")] !! (i `mod` 3) ]
+-- | The first n quarters, as 'horizonTermsFrom' lays them out.
+horizonTermsFor :: Int -> FilePath -> IO [(String, FilePath)]
+horizonTermsFor n dataDir = horizonTermsFrom n <$> listSnapshots dataDir
 
 -- | Load the schedules and the two PESC transcripts, and, from the folder that holds the transcripts, the audit-derived
 -- requirements, preferences and UCSC assumptions.
@@ -78,8 +126,8 @@ passingCodes t = S.fromList
   , cEarned c > 0
   ]
 
--- | Build a planner config for one target program. General Education slots come from the audit
--- (everything that is not the audit's own theatre major); the program contributes the major slots.
+-- | Build a planner config for one target programme. General Education slots come from the audit
+-- (everything in it that is not a programme requirement); the programme contributes the major slots.
 -- With @assumeUcsc@, UCSC courses named in the assumptions file (and actually passed on the UCSC
 -- transcript) reduce the slots they are assumed to satisfy and count as prerequisite equivalents.
 -- Returns the config plus the assumptions that were applied.
@@ -90,25 +138,28 @@ scenario w majorSlots assumeUcsc = (Config slots (wPrefs w) held (wOfferings w),
     applied = [a | assumeUcsc, a <- wAssumptions w, asUcsc a `S.member` ucscPassed]
     granted = concatMap asSlots applied
     reduce s = s { slCount = slCount s - length (filter (== slId s) granted) }
-    geSlots = filter ((/= "theatre") . slGroup) (wSlots w)
+    geSlots = filter (not . isMajor) (wSlots w)
     slots = filter ((> 0) . slCount) (map reduce (geSlots ++ majorSlots)) ++ pGoalSlots (wPrefs w)
     held = S.unions [passingCodes (wFoothill w), S.fromList (concatMap asEquivalent applied)]
 
--- | Major slots for a target: "theatre" is the audit's own AA-T major; any other name is a catalog
--- program in DATA/programs/NAME.json (made by `ingest catalog NAME`).
+-- | Major slots for a target: 'Programs.auditSlug' is the major the student's own audit describes;
+-- any other slug is a catalog programme in DATA/programs/SLUG.json (made by `ingest catalog SLUG`).
+-- The reserved slug is a constant, so a catalog programme of that name cannot shadow it.
 programSlots :: World -> FilePath -> String -> IO [Slot]
 programSlots w dataDir name
-  | name == "theatre" = pure (filter ((== "theatre") . slGroup) (wSlots w))
-  | otherwise = loadSlots (dataDir ++ "/programs/" ++ name ++ ".json")
+  | name == auditSlug = pure (filter isMajor (wSlots w))
+  | otherwise = loadSlots (programsDir dataDir ++ "/" ++ name ++ ".json")
 
 fmtU :: Double -> String
 fmtU u = if u == fromIntegral (round u :: Int) then show (round u :: Int) else show u
 
 meetingStr :: Section -> String
 meetingStr sec
-  | null ms = "no meeting times listed"
-  | otherwise = intercalate "; " (nub (map (\m -> mType m ++ " " ++ mRaw m) ms))
-  where ms = secMeetings sec
+  | null ms = note
+  | otherwise = intercalate "; " (nub (map (\m -> mType m ++ " " ++ mRaw m) ms)) ++ (if null note then "" else "  [" ++ note ++ "]")
+  where
+    ms = secMeetings sec
+    note = timeNote sec
 
 renderPlan :: [String] -> Plan -> String
 renderPlan termNames p = unlines $

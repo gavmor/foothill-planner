@@ -16,6 +16,7 @@ import GHC.Generics (Generic)
 
 import PlanReport (World (..), loadWorld, programSlots, scenario)
 import Planner (Config (..), Pick (..), Plan (..))
+import Programs (ProgramRef (..))
 import Requirements (Prefs (..), Slot (..))
 import Route (RouteFloor, degreeUnits, jsonOptions, offeringsOf, routeFloor)
 import SankeyPlan (PathPlan (..), PickFacts (..), pickFacts, programPlans, titleCase)
@@ -55,12 +56,12 @@ card k = Card (ofId o) (titleCase (ofTitle o)) (fromRational (ofUnits o)) (pfWhe
     o = pkOffer k
     f = pickFacts k
 
--- | @buildBrief dataDir foothillXml ucscXml terms programs@, programs as (catalog name, display name).
-buildBrief :: FilePath -> FilePath -> FilePath -> [(String, FilePath)] -> [(String, String)] -> IO Brief
+-- | @buildBrief dataDir foothillXml ucscXml terms programs@.
+buildBrief :: FilePath -> FilePath -> FilePath -> [(String, FilePath)] -> [ProgramRef] -> IO Brief
 buildBrief dataDir foothill ucsc terms programs = loadWorld foothill ucsc terms >>= \w -> buildBriefWith w dataDir programs
 
 -- | The same for a world already loaded.
-buildBriefWith :: World -> FilePath -> [(String, String)] -> IO Brief
+buildBriefWith :: World -> FilePath -> [ProgramRef] -> IO Brief
 buildBriefWith w dataDir programs = do
   plans <- programPlans w dataDir programs
   routes <- mapM (route w) programs
@@ -74,15 +75,15 @@ buildBriefWith w dataDir programs = do
     rows keep cards (asIs : ucscPlan : rest) =
       ProgramRow (ppName asIs) (filter keep (cards asIs)) (filter keep (cards ucscPlan)) : rows keep cards rest
     rows _ _ _ = []
-    route world (prog, name) = do
-      ms <- programSlots world dataDir prog
+    route world prog = do
+      ms <- programSlots world dataDir (prSlug prog)
       let floorFor assume remaining =
             let (cfg, _) = scenario world ms assume
             in routeFloor (pMaxUnits (wPrefs world)) (offeringsOf world) (cfgHeld cfg) [s | s <- cfgSlots cfg, isNothing (slWeight s)] remaining
           earned = fromRational (sum (map cEarned (allCourses (wFoothill world)))) :: Double
           left = degreeUnits - earned
       -- the units floor is only claimed for today's audit: how many units Foothill would accept is unknown
-      pure (RouteRow name (floorFor False (Just left)) (floorFor True Nothing) left)
+      pure (RouteRow (prTitle prog) (floorFor False (Just left)) (floorFor True Nothing) left)
 
 instance ToJSON Card where toJSON = genericToJSON jsonOptions
 instance ToJSON ProgramRow where toJSON = genericToJSON jsonOptions

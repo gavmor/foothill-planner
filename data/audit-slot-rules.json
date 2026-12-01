@@ -1,0 +1,30 @@
+{
+  "name": "Cal-GETC / CSU GE-Breadth as Foothill's Degree Works worksheet prints it",
+  "note": "General Education is a catalog-year fact, the same for every student and every major, so it is data. Each rule recognises one GE area by the label the audit prints against it; audits of different catalog years print the same area under different wording, so a rule may list alternatives. A requirement row no rule here matches belongs to whatever programme the audit is for and is read from the audit's own words under the neutral group \"major\" - which is why adding a major needs no change here either.",
+  "catalog_years": "2023-2024 through 2026-2027",
+  "rules": [
+    { "id": "1A", "label": "Area 1A: English Composition", "group": "writing",
+      "match": "^Area 1A: English Composition|^English Composition$" },
+    { "id": "1B", "label": "Area 1B: Critical Thinking-English Composition", "group": "writing",
+      "match": "^Area 1B: Critical Thinking|^Critical Thinking" },
+    { "id": "1C", "label": "Area 1C: Oral Communication", "group": "writing",
+      "match": "^Area 1C: Oral Communication|^Oral Communication$" },
+    { "id": "2", "label": "Area 2: Math Concepts & Quantitative Reasoning", "group": "math",
+      "match": "^(AREA 2 - )?MATHEMATICAL CONCEPTS|^Mathematical Concepts|^Quantitative Reasoning" },
+    { "id": "3-arts", "label": "Area 3: Arts", "group": "ge",
+      "match": "^Arts$" },
+    { "id": "3-hum", "label": "Area 3: Humanities", "group": "ge",
+      "match": "^Humanities$" },
+    { "id": "4", "label": "Area 4: Social & Behavioral Sciences (2 disciplines)", "group": "ge",
+      "distinct_subjects": true,
+      "match": "^AREA 4 - SOCIAL (AND|&) ?BEHAVIORAL|^Social (and|&) Behavioral|^[0-9]+ Disciplines Required" },
+    { "id": "5-phys", "label": "Area 5: Physical Sciences", "group": "ge",
+      "match": "^Physical Sciences$" },
+    { "id": "5-bio", "label": "Area 5: Biological Sciences", "group": "ge",
+      "match": "^Biological Sciences$" },
+    { "id": "5-lab", "label": "Area 5: Science Laboratory", "group": "ge",
+      "match": "^Science Laboratory" },
+    { "id": "6", "label": "Area 6: Ethnic Studies", "group": "ge",
+      "match": "^Area 6 ?- ?Ethnic Studies|^Ethnic Studies$" }
+  ]
+}

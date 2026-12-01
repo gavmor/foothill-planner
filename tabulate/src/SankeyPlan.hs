@@ -6,7 +6,7 @@ module SankeyPlan
   , Kind (..)
   , pathGraph
   , programPlans
-  , kindOf
+  , kindOfGroup
   , PickFacts (..)
   , pickFacts
   , titleCase
@@ -17,8 +17,10 @@ import Data.List (nub)
 import qualified Data.Map.Strict as M
 
 import PlanReport (World, programSlots, scenario)
-import Planner (Pick (..), Plan (..), plan)
+import Planner (Fill (..), Pick (..), Plan (..), SlotInst (..), plan)
 import Prereq (PrereqStatus (..))
+import Programs (ProgramRef (..))
+import Requirements (Slot (..))
 import Sankey
 import SankeySvg (Label (..))
 import Schedule
@@ -26,16 +28,19 @@ import Schedule
 -- | One column-1 node: a plan, named by program and scenario.
 data PathPlan = PathPlan { ppName :: String, ppSub :: String, ppPlan :: Plan }
 
--- | For each (program, display name): its plan on today's audit, then with UCSC credit counted.
-programPlans :: World -> FilePath -> [(String, String)] -> IO [PathPlan]
+-- | For each programme: its plan on today's audit, then with UCSC credit counted.
+programPlans :: World -> FilePath -> [ProgramRef] -> IO [PathPlan]
 programPlans w dataDir progs = sequence
-  [ do ms <- programSlots w dataDir prog
+  [ do ms <- programSlots w dataDir (prSlug p)
        let (cfg, _) = scenario w ms assume
-       pure (PathPlan name sub (plan cfg))
-  | (prog, name) <- progs
+       pure (PathPlan (prTitle p) sub (plan cfg))
+  | p <- progs
   , (assume, sub) <- [(False, "audit as is"), (True, "if UCSC counts")] ]
 
-data Kind = KMath | KWrite | KTheatre | KScience | KPath | KOther deriving (Eq, Show)
+-- | The colour class of a course in a plan: what the course is doing there. Taken from the group of
+-- the requirement slot the planner filled with it, so it says the same thing for every programme and
+-- grows no constructor when a major is added.
+data Kind = KMath | KWrite | KMajor | KGe | KGrowth | KPath | KOther deriving (Eq, Show)
 
 data PathGraph = PathGraph
   { pgNodes  :: [SNode]
@@ -44,13 +49,14 @@ data PathGraph = PathGraph
   , pgKinds  :: M.Map String Kind
   } deriving (Show)
 
--- | Colour class of a course, by subject.
-kindOf :: String -> Kind
-kindOf course = case words course of
-  s : _ | s `elem` ["MATH", "STAT"] -> KMath
-        | s == "ENGL" -> KWrite
-        | s == "THTR" -> KTheatre
-        | s `elem` ["CHEM", "PHYS", "BIOL", "ASTR", "GEOL"] -> KScience
+-- | Slot group -> colour class. The groups are the ones both slot sources write.
+kindOfGroup :: String -> Kind
+kindOfGroup g = case g of
+  "math" -> KMath
+  "writing" -> KWrite
+  "major" -> KMajor
+  "ge" -> KGe
+  "growth" -> KGrowth
   _ -> KOther
 
 -- | Node ids are @W:course:crn@, @S:course:crn@ and @P:index@; layers 0, 1 and 2. Within a column nodes are
@@ -86,8 +92,11 @@ pathGraph paths = PathGraph nodes links labels kinds
       [ (i, courseLabel k) | term <- [0, 1], (i, k) <- firstSeen term ]
       ++ [ (pathId i, Label (ppName p) (ppSub p ++ " · " ++ unitText (sum (plUnits (ppPlan p)))) False) | (i, p) <- zip [0 :: Int ..] paths ]
     kinds = M.fromList $
-      [ (i, kindOf (ofId (pkOffer k))) | term <- [0, 1], (i, k) <- firstSeen term ]
+      [ (i, kindOfGroup (M.findWithDefault "" (ofId (pkOffer k)) groupOf)) | term <- [0, 1], (i, k) <- firstSeen term ]
       ++ [ (pathId i, KPath) | (i, _) <- zip [0 :: Int ..] paths ]
+    -- what each course is doing in the plan: the group of the slot the planner filled with it
+    groupOf = M.fromListWith (\_ old -> old)
+      [ (fiCourse f, slGroup (siSlot (fiSlot f))) | p <- paths, f <- plFills (ppPlan p) ]
     unitText u = show (round u :: Int) ++ " units"
 
 -- | The first element for each key, in order.
@@ -102,21 +111,32 @@ courseLabel :: Pick -> Label
 courseLabel k = Label (ellipsize 44 (ofId o ++ " · " ++ titleCase (ofTitle o))) sub flag
   where
     o = pkOffer k
-    PickFacts when' crn seats _ check = pickFacts k
-    flag = check
+    f = pickFacts k
+    (when', crn, seats) = (pfWhen f, pfCrn f, pfSeats f)
+    flag = pfCheck f || pfTime f == TimeUnknown
     sub = when' ++ " · CRN " ++ crn ++ (if null seats then "" else " · " ++ seats)
 
--- | What you need to register for a pick: when it meets, its CRN, its seats, and whether a human must check
--- its prerequisite (placement and the like).
-data PickFacts = PickFacts { pfWhen :: String, pfCrn :: String, pfSeats :: String, pfWaitlist :: String, pfCheck :: Bool }
+-- | What you need to register for a pick: when it meets, its CRN, its seats, whether a human must
+-- check its prerequisite (placement and the like), and what is known about its meeting time.
+data PickFacts = PickFacts
+  { pfWhen :: String
+  , pfCrn :: String
+  , pfSeats :: String
+  , pfWaitlist :: String
+  , pfCheck :: Bool
+  , pfTime :: TimePattern   -- ^ 'TimeUnknown' means no conflict check was possible for this pick
+  }
 
 pickFacts :: Pick -> PickFacts
-pickFacts k = PickFacts when' (secCrn s) seats waitlist check
+pickFacts k = PickFacts when' (secCrn s) seats waitlist check (sectionTime s)
   where
     s = pkSection k
     check = case pkStatus k of PrCheck _ -> True; _ -> False
-    when' = case nub [mRaw m | m <- secMeetings s, mRaw m /= "TBA TBA"] of
-      [] -> map toLower (secModality s)
+    -- a meeting with no published time is said so, not quietly shown as the modality
+    when' = case nub [mRaw m | m <- secMeetings s, mTime m /= Nothing] of
+      [] -> case sectionTime s of
+        Asynchronous -> map toLower (secModality s)
+        _ -> map toLower (secModality s) ++ " · time TBA"
       rs -> concatMap id (take 1 rs)
     seats = takeWhile (/= ';') (secSeats s)
     -- what follows the semicolon: "10 of 10 waitlist seats open"

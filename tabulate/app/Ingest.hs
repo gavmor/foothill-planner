@@ -17,7 +17,7 @@ usage = unlines
   , "  schedule TERM OUT.json [--from FILE_OR_URL]       snapshot the class schedule (TERM e.g. 2027W, 2027S)"
   , "  catalog SLUG [OUT.json] [--from FILE_OR_URL]      catalog program -> requirement slots (default data/programs/SLUG.json)"
   , "  catalog --list [--from FILE_OR_URL]               slug<TAB>title for every catalog program"
-  , "  requirements AUDIT.pdf OUT.json                   unmet requirement slots from a Degree Works audit"
+  , "  requirements DATA_DIR AUDIT.pdf OUT.json         unmet requirement slots from a Degree Works audit"
   , "  foothill-pesc AUDIT.pdf OUT.xml XSD               audit course history -> PESC CollegeTranscript XML"
   , "  ucsc-pesc TRANSCRIPT.pdf OUT.xml XSD              UCSC unofficial transcript -> PESC XML"
   , "  tes SAVED.mht OUT.json                            Foothill TES public view (saved as MHTML) -> equivalencies" ]
@@ -40,7 +40,7 @@ main = do
       ([slug], from) -> ingestCatalog slug ("data/programs/" ++ slug ++ ".json") from
       ([slug, out], from) -> ingestCatalog slug out from
       _ -> bad
-    ["requirements", pdf, out] -> ingestRequirements pdf out
+    ["requirements", dataDir, pdf, out] -> ingestRequirements dataDir pdf out
     ["foothill-pesc", pdf, out, xsd] -> ingestFoothillPesc pdf out xsd
     ["ucsc-pesc", pdf, out, xsd] -> ingestUcsc pdf out xsd
     ["tes", src, out] -> ingestTes src out

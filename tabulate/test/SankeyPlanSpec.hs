@@ -8,16 +8,21 @@ import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
 
 import PlanReport (loadWorld, withCap)
 import Planner (Pick (..), Plan (..))
+import Programs (ProgramRef (..), auditProgram)
 import Sankey
 import SankeyPlan
 import SankeySvg (Label (..))
+import TestPaths (programRef)
+
+programs :: [ProgramRef]
+programs = [auditProgram, programRef "engineering"]
 
 -- The four plans the infographic compares: two programs, each with and without UCSC credit counted.
 fourPlans :: IO [PathPlan]
 fourPlans = do
   w <- withCap 12 <$> loadWorld foothillXml ucscXml
          [("Winter 2027", "../data/schedule-2027W.json"), ("Spring 2027", "../data/schedule-2027S.json")]
-  programPlans w "../data" [("theatre", "Theatre AA-T"), ("engineering", "Engineering AS")]
+  programPlans w "../data" programs
 
 sankeyPlanTests :: TestTree
 sankeyPlanTests = withResource fourPlans (const (pure ())) $ \plans -> testGroup "path graph from the planner"
@@ -65,8 +70,7 @@ sankeyPlanTests = withResource fourPlans (const (pure ())) $ \plans -> testGroup
   , testCase "path nodes are labelled by program and scenario, in the order given" $ do
       g <- pathGraph <$> plans
       let pathLabels = [(lbTitle l, lbSub l) | n <- pgNodes g, snLayer n == 2, Just l <- [M.lookup (snId n) (pgLabels g)]]
-      assertEqual "paths" [ ("Theatre AA-T", "audit as is"), ("Theatre AA-T", "if UCSC counts")
-                          , ("Engineering AS", "audit as is"), ("Engineering AS", "if UCSC counts") ]
+      assertEqual "paths" [ (t, s) | p <- programs, let t = prTitle p, s <- ["audit as is", "if UCSC counts"] ]
                           (map (\(t, s) -> (t, trimEnd (takeWhile (/= '·') s))) pathLabels)
   , testCase "the graph lays out and every node id is unique" $ do
       g <- pathGraph <$> plans

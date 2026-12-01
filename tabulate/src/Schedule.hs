@@ -9,13 +9,18 @@ module Schedule
   , parseMeeting
   , parseUnits
   , parseDates
+  , TimePattern (..)
+  , Overlap (..)
+  , sectionTime
+  , sectionOverlap
   , sectionsConflict
+  , timeNote
   , meetingDays
   , daysOf
   ) where
 
 import Data.Aeson (FromJSON (..), eitherDecodeFileStrict, withObject, (.:), (.:?), (.!=))
-import Data.Char (isDigit, isSpace)
+import Data.Char (isDigit, isSpace, toLower)
 import Data.List (nub)
 import Numeric (readFloat)
 
@@ -143,13 +148,72 @@ meetingDays = mDays
 daysOf :: Section -> [Day]
 daysOf = nub . concatMap mDays . secMeetings
 
--- | Two sections conflict when their date ranges overlap and some timed meetings share a day and overlap in time.
+-- | What can be said about when a section meets.
+--
+-- A schedule snapshot carries three different things that all look like "no time":
+--
+--  [@Timed@] every meeting prints days and a clock time, so an overlap is a fact.
+--  [@Asynchronous@] the section is fully online with no scheduled meeting. It has no meeting time
+--    at all, so it cannot collide with anything and must not be treated as if it might.
+--  [@TimeUnknown@] the section meets, but the snapshot prints @TBA@ where the time should be. Nothing
+--    can be checked. This is not the same as "free": it is reported, never silently assumed away.
+data TimePattern = Timed | Asynchronous | TimeUnknown deriving (Eq, Show)
+
+-- | The result of comparing two sections' times: they do collide, they provably do not, or one of
+-- them did not publish a time and nobody can say.
+data Overlap = Clear | Unknown | Clash deriving (Eq, Show)
+
+-- | Is this modality one with no scheduled meeting at all? Checked on whole words, because
+-- \"asynchronous\" contains \"synchronous\": \"Fully Online synch and async\" is not asynchronous-only.
+asyncOnly :: String -> Bool
+asyncOnly modality = any (`elem` ws) ["async", "asynchronous"] && not (any (`elem` ws) ["synch", "synchronous"])
+  where ws = words (map toLower (map (\c -> if c == '-' then ' ' else c) modality))
+
+sectionTime :: Section -> TimePattern
+sectionTime sec
+  | not (null ms), all (\m -> mTime m /= Nothing) ms = Timed
+  | asyncOnly (secModality sec) = Asynchronous
+  | null ms = Asynchronous   -- nothing scheduled and nothing claimed: there is no meeting to collide with
+  | otherwise = TimeUnknown
+  where ms = secMeetings sec
+
+-- | One line about a section's time, for a plan a human reads. Empty when the times are published
+-- and checked.
+timeNote :: Section -> String
+timeNote sec = case sectionTime sec of
+  Timed -> ""
+  Asynchronous -> "no meeting time: " ++ secModality sec ++ ", so it cannot clash with anything"
+  TimeUnknown -> "meeting time not published (TBA): conflicts with this section could NOT be checked"
+
+-- | Two sections' times compared. Date ranges that do not overlap are 'Clear' whatever the times
+-- say. 'Asynchronous' sections have no meeting time, so they never clash and never make a plan
+-- unverifiable. A section whose time is TBA is 'Unknown' against anything it could share a day
+-- with -- which is anything, when it does not even print days.
+sectionOverlap :: Section -> Section -> Overlap
+sectionOverlap a b
+  | not datesOverlap = Clear
+  | sectionsConflict a b = Clash
+  | ta == Asynchronous || tb == Asynchronous = Clear
+  | ta == TimeUnknown || tb == TimeUnknown, couldShareADay = Unknown
+  | otherwise = Clear
+  where
+    (ta, tb) = (sectionTime a, sectionTime b)
+    (s1, e1) = secDates a
+    (s2, e2) = secDates b
+    datesOverlap = s1 <= e2 && s2 <= e1
+    da = daysOf a
+    db = daysOf b
+    couldShareADay = null da || null db || any (`elem` db) da
+
+-- | Two sections conflict when their published times say they do. A time nobody published is not a
+-- conflict -- see 'sectionOverlap' for what it is instead. Kept as its own cheap test because the
+-- planner calls it in its inner loop; 'sectionOverlap' is for reporting.
 sectionsConflict :: Section -> Section -> Bool
-sectionsConflict a b = datesOverlap && or [meetClash x y | x <- secMeetings a, y <- secMeetings b]
+sectionsConflict a b = datesOverlap && or [clash x y | x <- secMeetings a, y <- secMeetings b]
   where
     (s1, e1) = secDates a
     (s2, e2) = secDates b
     datesOverlap = s1 <= e2 && s2 <= e1
-    meetClash x y = case (mTime x, mTime y) of
+    clash x y = case (mTime x, mTime y) of
       (Just (a1, a2), Just (b1, b2)) -> any (`elem` mDays y) (mDays x) && a1 < b2 && b1 < a2
       _ -> False
