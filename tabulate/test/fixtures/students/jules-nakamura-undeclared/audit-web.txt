@@ -1,0 +1,171 @@
+Fictional Degree Works audit for Jules Nakamura (no real student appears in this file).
+Shape: the same audit as audit-layout.txt, but as the text comes out when the Degree Works *web*
+worksheet is selected and pasted rather than printed to PDF: the wording is the same, each cell
+lands on its own line, and the two-column page geometry (label left, "Still needed" list right,
+continuations indented past column 40) is gone.
+
+This file models the web shape; it was not captured from a live Degree Works dashboard, so treat
+the exact line breaks as illustrative.  What it pins is only this: with no fixed-width gutter and
+no label and status sharing a line, Ingest.Audit's layout-anchored regexes have nothing to match.
+
+Student name
+Nakamura, Jules
+Student ID
+99000104
+Degree
+AA Transfer Degree - FH
+Audit date
+10/24/2026 10:34 PM
+Overall GPA
+3.15
+
+Degree - Associate in Arts Transfer
+INCOMPLETE
+Units required: 90
+Units applied: 19
+Catalog year: 2026-2027
+GPA: 3.15
+
+Cal-GETC
+Still needed:
+See California GE Transfer Curriculum, FH section
+
+Major Requirements
+Still needed:
+See Undeclared section
+
+AREA 1 - ENGLISH COMMUNICATION
+INCOMPLETE
+Units required: 12
+Units applied: 10
+Catalog year: 2026-2027
+GPA: 3.00
+
+Area 1B: Critical Thinking-English Composition
+Still needed:
+4 to 5 Units in ENGL C1003 or C1003H or C1001 or C1001H or PHIL F001.
+
+Area 1A: English Composition
+ENGL C1000
+COLLEGE COMPOSITION
+B
+5
+2026 Winter
+Foothill
+
+Area 1C: Oral Communication
+COMM C1000
+PUBLIC SPEAKING
+B
+5
+2026 Winter
+Foothill
+
+AREA 2 - MATH CONCEPTS & QUANTITATIVE REASONING
+INCOMPLETE
+Units required: 4
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+AREA 2 - MATHEMATICAL CONCEPTS & QUANTITATIVE REASONING
+Still needed:
+1 Class in C_S F018. or MATH F001A or F01AH or F048C or PSYC F007. or STAT C1000
+
+AREA 3 - ARTS & HUMANITIES
+INCOMPLETE
+Units required: 8
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+Arts
+Still needed:
+4 Units in ART F001. or F002A or DANC F010. or MDIA F001. or F001H
+
+Humanities
+Still needed:
+4 Units in ENGL F034C or HUMN F010. or PHIL F001. or F004.
+
+AREA 4 - SOCIAL & BEHAVIORAL SCIENCES
+INCOMPLETE
+Units required: 8
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+AREA 4 - SOCIAL & BEHAVIORAL SCIENCES
+Still needed:
+2 Classes in ANTH F002A or ECON F001A or POLS C1000 or PSYC C1000 or SOC F001.
+NOTE: Two academic disciplines are required.
+
+AREA 5 - PHYSICAL & BIOLOGICAL SCIENCES
+INCOMPLETE
+Units required: 9
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+Physical Sciences
+Still needed:
+1 Class in ASTR F010A or CHEM F001A or GEOG F001. or PHYS F002A
+
+Biological Sciences
+Still needed:
+1 Class in ANTH F001. or BIOL F001A or F010. or F014.
+
+Science Laboratory Courses
+Still needed:
+1 Class in ANTH F001L or BIOL F001A or CHEM F001A
+
+Undeclared
+COMPLETE
+Units required: 0
+Units applied: 0
+Catalog year: 2026-2027
+GPA: 0.00
+
+Electives
+Units applied: 9
+Classes applied: 2
+
+Course
+Title
+Grade
+Units
+Term
+
+ETHN F005.
+ASIAN AMERICAN STUDIES
+A-
+4
+2026 Spring
+Foothill
+
+MATH F048A
+PRECALCULUS I
+B
+5
+2026 Spring
+Foothill
+
+Not Counted
+Units applied: 0
+Classes applied: 0
+
+Course
+Title
+Grade
+Units
+Term
+
+In-progress
+Units applied: 0
+Classes applied: 0
+
+Course
+Title
+Grade
+Units
+Term
+

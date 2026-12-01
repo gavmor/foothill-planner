@@ -9,35 +9,37 @@ import Capacity (Capacity (..))
 import Data.Maybe (fromMaybe)
 import PlanReport (World (..), horizonTerms, horizonTermsFor, loadWorld, programSlots, scenario, withCap)
 import Planner (Config (..), Pick (..), Plan (..), expand, plan, planRolling)
+import Programs (auditSlug)
 import Requirements (Prefs (..))
 import Schedule (Offering (..))
 import River
 import Route (degreeUnits)
 import Sankey
 import SankeySvg (Annotation (..), Color (..), Label (..), Style (..))
+import TestPaths (programRef)
 
-load :: String -> String -> IO River
-load prog name = do
-  w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
-  buildRiver w "../data" (prog, name)
+load :: String -> IO River
+load prog = do
+  w <- withCap 12 <$> (loadWorld foothillXml ucscXml =<< horizonTerms "../data")
+  buildRiver w "../data" (programRef prog)
 
 -- The plan for a programme through the horizon, and the unit cap it was planned under.
 rolling :: String -> IO (Double, Plan)
 rolling prog = do
-  w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
+  w <- withCap 12 <$> (loadWorld foothillXml ucscXml =<< horizonTerms "../data")
   ms <- programSlots w "../data" prog
   let (cfg, _) = scenario w ms False
   pure (pMaxUnits (wPrefs w), planRolling 2 cfg)
 
 -- The same, if Foothill accepts the UCSC courses its equivalency list matches.
-loadAccepting :: String -> String -> IO River
-loadAccepting prog name = do
-  w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
-  buildRiverAccepting w "../data" (prog, name)
+loadAccepting :: String -> IO River
+loadAccepting prog = do
+  w <- withCap 12 <$> (loadWorld foothillXml ucscXml =<< horizonTerms "../data")
+  buildRiverAccepting w "../data" (programRef prog)
 
 -- A small ladder by hand: 70 of 90 units earned, 20 to go over three quarters, the last one projected.
 tiny :: River
-tiny = River "Test" 70 20 [] []
+tiny = River "Test" 0 70 20 [] []
   [ Slice "Winter 2027" [("AA 1", 5), ("BB 1", 5)] 0 False
   , Slice "Spring 2027" [("CC 1", 4)] 0 False
   , Slice "Fall 2027" [] 6 True ]
@@ -64,7 +66,7 @@ tinyAccepted = tinyUcsc
 
 riverTests :: TestTree
 riverTests = testGroup "Credit ladder"
-  [ private "engineering ladder" $ withResource (load "engineering" "Engineering AS") (const (pure ())) $ \eng -> testGroup "engineering, on the real audit"
+  [ private "engineering ladder" $ withResource (load "engineering") (const (pure ())) $ \eng -> testGroup "engineering, on the real audit"
       [ testCase "49 units to go on the audit, over eight quarters from Winter 2027: two planned from published schedules, the rest projected" $ do
           r <- eng
           assertEqual "to go" 49 (rvToGo r)
@@ -123,12 +125,12 @@ riverTests = testGroup "Credit ladder"
       ]
   , private "planning through the horizon" $ testGroup "planning through the horizon, a term at a time"
       [ testCase "when the window covers every term it is just the plan" $ do
-          w <- loadWorld foothillXml ucscXml (take 2 (horizonTerms "../data"))
-          ms <- programSlots w "../data" "theatre"
+          w <- loadWorld foothillXml ucscXml . take 2 =<< horizonTerms "../data"
+          ms <- programSlots w "../data" auditSlug
           let (cfg, _) = scenario w ms False
               summary p = ([(pkTerm k, ofId (pkOffer k)) | k <- plPicks p], plUnits p)
           assertEqual "same" (summary (plan cfg)) (summary (planRolling 2 cfg))
-      , withResource (rolling "theatre") (const (pure ())) $ \res -> testCase "theatre over eight quarters: no course is taken twice, and nothing is over the cap" $ do
+      , withResource (rolling auditSlug) (const (pure ())) $ \res -> testCase "the audit's own major over eight quarters: no course is taken twice, and nothing is over the cap" $ do
           (cap, p) <- res
           let ids = map (ofId . pkOffer) (plPicks p)
           assertEqual "duplicates" [] [i | (n, i) <- zip [0 :: Int ..] ids, i `elem` take n ids]
@@ -146,7 +148,7 @@ riverTests = testGroup "Credit ladder"
               assertEqual "duplicates" [] [i | (n, i) <- zip [0 :: Int ..] ids, i `elem` take n ids]
           , testCase "every slot is either filled or still open: nothing is lost between windows" $ do
               (_, p) <- res
-              w <- withCap 12 <$> loadWorld foothillXml ucscXml (horizonTerms "../data")
+              w <- withCap 12 <$> (loadWorld foothillXml ucscXml =<< horizonTerms "../data")
               ms <- programSlots w "../data" "engineering"
               let (cfg, _) = scenario w ms False
               assertEqual "slots" (length (expand (cfgPrefs cfg) (cfgSlots cfg))) (length (plFills p) + length (plUnfilled p))
@@ -160,23 +162,24 @@ riverTests = testGroup "Credit ladder"
       ]
   , private "the horizon" $ testGroup "the horizon: eight quarters, six of them standing in for schedules not yet published"
       [ testCase "the quarters, in order, with the earlier year's schedule standing in for each unpublished one" $ do
-          let terms = horizonTerms "../data"
+          terms <- horizonTerms "../data"
           assertEqual "names" ["Winter 2027", "Spring 2027", "Fall 2027", "Winter 2028", "Spring 2028", "Fall 2028", "Winter 2029", "Spring 2029"] (map fst terms)
           assertEqual "files" (map (\t -> "../data/schedule-" ++ t ++ ".json") ["2027W", "2027S", "2025F", "2027W", "2027S", "2025F", "2027W", "2027S"]) (map snd terms)
       , testCase "a longer horizon continues the pattern: Winter, Spring, Fall, each year" $ do
-          let terms = horizonTermsFor 11 "../data"
+          terms <- horizonTermsFor 11 "../data"
+          eight <- horizonTerms "../data"
           assertEqual "last three" ["Fall 2029", "Winter 2030", "Spring 2030"] (drop 8 (map fst terms))
-          assertEqual "same as the eight" (horizonTerms "../data") (take 8 terms)
+          assertEqual "same as the eight" eight (take 8 terms)
       , testCase "the cap is what the record supports, unless preferences set one (12 when the record cannot say)" $ do
-          w <- loadWorld foothillXml ucscXml (horizonTerms "../data")
+          w <- loadWorld foothillXml ucscXml =<< horizonTerms "../data"
           assertEqual "cap" (fromMaybe 12 (capUnits (wCapacity w))) (pMaxUnits (wPrefs w))
           assertBool "terms considered" (not (null (capTerms (wCapacity w))))
       , testCase "every schedule file is there and loads" $ do
-          w <- loadWorld foothillXml ucscXml (horizonTerms "../data")
+          w <- loadWorld foothillXml ucscXml =<< horizonTerms "../data"
           assertEqual "terms" 8 (length (wOfferings w))
           assertBool "each has courses" (all (not . null) (wOfferings w))
       ]
-  , private "optimistic ladder" $ withResource (load "engineering" "Engineering AS") (const (pure ())) $ \asIs -> withResource (loadAccepting "engineering" "Engineering AS") (const (pure ())) $ \opt -> testGroup "engineering, if Foothill accepts the UCSC courses its list matches"
+  , private "optimistic ladder" $ withResource (load "engineering") (const (pure ())) $ \asIs -> withResource (loadAccepting "engineering") (const (pure ())) $ \opt -> testGroup "engineering, if Foothill accepts the UCSC courses its list matches"
       [ testCase "only the courses the assumptions file names, and which you passed, are accepted" $ do
           r <- opt
           assertEqual "accepted" ["KRSG 80A", "WRIT 2", "PHIL 9"] (rvAccepted r)
@@ -198,7 +201,7 @@ riverTests = testGroup "Credit ladder"
           r <- opt
           assertBool "a rung from UCSC" (any ((`elem` rvAccepted r) . fst) (rvLadder r))
       ]
-  , private "theatre ladder" $ withResource (load "theatre" "Theatre AA-T") (const (pure ())) $ \th -> testGroup "theatre, on the real audit"
+  , private "theatre ladder" $ withResource (load auditSlug) (const (pure ())) $ \th -> testGroup "theatre, on the real audit"
       [ testCase "every requirement is met by Spring 2029, in eight quarters, and the units come to more than 90" $ do
           r <- th
           assertEqual "open" [] (rvOpenSlots r)
@@ -294,10 +297,10 @@ riverTests = testGroup "Credit ladder"
           assertEqual "flows" before (take (length before) (pdLinks (riverPlaced tiny placedTiny)))
       ]
   , testGroup "on the page"
-      [ private "engineering animation captions" $ withResource (load "engineering" "Engineering AS") (const (pure ())) $ \eng -> testCase "engineering: every caption fits the page, by an estimate of its width" $ do
+      [ private "engineering animation captions" $ withResource (load "engineering") (const (pure ())) $ \eng -> testCase "engineering: every caption fits the page, by an estimate of its width" $ do
           r <- eng
           assertEqual "overflowing" [] (overflowing r)
-      , private "theatre animation captions" $ withResource (load "theatre" "Theatre AA-T") (const (pure ())) $ \th -> testCase "theatre: every caption fits the page, by an estimate of its width" $ do
+      , private "theatre animation captions" $ withResource (load auditSlug) (const (pure ())) $ \th -> testCase "theatre: every caption fits the page, by an estimate of its width" $ do
           r <- th
           assertEqual "overflowing" [] (overflowing r)
       ]

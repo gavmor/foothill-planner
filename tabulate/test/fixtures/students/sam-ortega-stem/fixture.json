@@ -1,0 +1,51 @@
+{
+  "degree": "AS Transfer Degree - FH",
+  "edge_cases": [
+    "a long prerequisite chain: MATH 1A -> 1B -> 1C -> 1D and 2A, with PHYS 4C gated on MATH 1C",
+    "6-unit physics classes against a 14-unit cap, so at most two major classes a quarter",
+    "the degree's 90 units are not the binding constraint: the slots and the chain are",
+    "CHEM 1A's prerequisite is a placement test, which is Prereq.PrCheck, not PrOK"
+  ],
+  "fictional": true,
+  "files": {
+    "assumptions": "ucsc-assumptions.toml",
+    "audit_layout": "audit-layout.txt",
+    "audit_web": "audit-web.txt",
+    "expected_plan": "expected-plan.json",
+    "foothill_transcript": "foothill.pesc.xml",
+    "preferences": "preferences.toml",
+    "requirements": "requirements.json",
+    "ucsc_transcript": "ucsc.pesc.xml"
+  },
+  "fixture": "sam-ortega-stem",
+  "horizon": [
+    "Winter 2027",
+    "Spring 2027",
+    "Fall 2027",
+    "Winter 2028",
+    "Spring 2028",
+    "Fall 2028",
+    "Winter 2029",
+    "Spring 2029"
+  ],
+  "ingest_audit_today": {
+    "audit-layout.txt": {
+      "foothillDoc": "builds a PESC document, one session per quarter",
+      "parseRows": "8 rows",
+      "reconcile": "clean: block unit totals, class counts, total units applied and Area 1 GPA all match",
+      "requirementSlots": "refused: slot 2: label not found (this student has already met that requirement, so the audit does not print its label)"
+    },
+    "audit-web.txt": {
+      "parseRows": "0 rows: one cell per line, so there are no two-space field separators",
+      "reconcile": "nothing to reconcile",
+      "requirementSlots": "refused: no 'AREA 1 - ENGLISH COMMUNICATION  INCOMPLETE' header (no block header and status share a line in the web shape)"
+    },
+    "note": "observed by running this commit's Ingest.Audit over these files; 'refused' records a limitation of the parser, not of the fixture"
+  },
+  "major_title": "Engineering",
+  "program": "engineering",
+  "program_file": "data/programs/engineering.json",
+  "program_source": "data/programs/engineering.json, ingested from the catalog (unchanged by this fixture)",
+  "student": "Sam Ortega (fictional)",
+  "student_id": "99000101"
+}

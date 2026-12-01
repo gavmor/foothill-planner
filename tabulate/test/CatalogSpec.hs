@@ -95,11 +95,12 @@ catalogTests = testGroup "catalog degree pages"
             assertEqual "suggested preparation only" []
               [c | c <- ["MATH 48C", "MATH 47", "CHEM 25", "PHYS 2A", "PHYS 6"], c `elem` codes]
             assertEqual "core" ["CHEM 1A", "CHEM 1B", "ENGR 10"] (take 3 codes)
-        , testCase "the document is the slug, the caller's source and fetch time, and what the page yields" $ do
+        , testCase "the document is the slug, its title, the caller's source and fetch time, and what the page yields" $ do
             (pg, _) <- res
             assertEqual "json"
               (encode (object
-                [ "program" .= ("engineering" :: String), "source" .= engineeringUrl
+                [ "program" .= ("engineering" :: String), "title" .= ("engineering" :: String)
+                , "source" .= engineeringUrl
                 , "fetched" .= fetchedText, "declared_units" .= ("Major 73" :: String)
                 , "parsed_units" .= (73 :: Double), "unit_check" .= pgCheck pg
                 , "slots" .= pgSlots pg ]))

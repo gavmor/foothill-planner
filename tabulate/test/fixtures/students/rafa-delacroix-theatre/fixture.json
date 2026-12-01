@@ -1,0 +1,54 @@
+{
+  "degree": "AA Transfer Degree - FH",
+  "edge_cases": [
+    "the only fixture whose audit today's Ingest.Audit.requirementSlots parses in full: every one of the fourteen labels in Ingest.Audit.slotTable is still needed, and the slot table names Theatre Arts requirements and nothing else. This is the regression anchor the refactor must keep passing",
+    "a withdrawal: Spring 2025 earned its units but has a W, so Capacity.wentWell rejects the quarter, and the course withdrawn from (THTR 1) is the major's first requirement, still open",
+    "the same major expressed twice - as audit slots (group \"theatre\") in requirements.json and as data/programs/theatre-arts-ast.json - must produce the same requirement set",
+    "THTR 27 is in the support-course list and is in no schedule snapshot, so the slot's four classes must come from the four codes that are offered",
+    "THTR 47A and THTR 49A need a pre-arranged audition, which Prereq reports as PrCheck: allowed, but penalised against THTR 45A, which has no prerequisite",
+    "THTR 21A is offered in Winter and Fall only and THTR 40A in Winter only, so the four support courses cannot all be taken in one quarter",
+    "courses on the record that satisfy nothing: ART 4A, 4B and 4D are art history, not the ART 1 or ART 2A the Area 3 Arts list names, and MATH 48A and 48B are below the Area 2 line"
+  ],
+  "fictional": true,
+  "files": {
+    "assumptions": "ucsc-assumptions.toml",
+    "audit_layout": "audit-layout.txt",
+    "audit_web": "audit-web.txt",
+    "expected_plan": "expected-plan.json",
+    "foothill_transcript": "foothill.pesc.xml",
+    "preferences": "preferences.toml",
+    "requirements": "requirements.json",
+    "ucsc_transcript": "ucsc.pesc.xml"
+  },
+  "fixture": "rafa-delacroix-theatre",
+  "horizon": [
+    "Winter 2027",
+    "Spring 2027",
+    "Fall 2027",
+    "Winter 2028",
+    "Spring 2028",
+    "Fall 2028",
+    "Winter 2029",
+    "Spring 2029"
+  ],
+  "ingest_audit_today": {
+    "audit-layout.txt": {
+      "foothillDoc": "builds a PESC document, one session per quarter",
+      "parseRows": "7 rows",
+      "reconcile": "clean: block unit totals, class counts, total units applied and Area 1 GPA all match",
+      "requirementSlots": "ok: 14 slots, the whole of Ingest.Audit.slotTable"
+    },
+    "audit-web.txt": {
+      "parseRows": "0 rows: one cell per line, so there are no two-space field separators",
+      "reconcile": "nothing to reconcile",
+      "requirementSlots": "refused: no 'AREA 1 - ENGLISH COMMUNICATION  INCOMPLETE' header (no block header and status share a line in the web shape)"
+    },
+    "note": "observed by running this commit's Ingest.Audit over these files; 'refused' records a limitation of the parser, not of the fixture"
+  },
+  "major_title": "Theatre Arts for Transfer",
+  "program": "theatre-arts-ast",
+  "program_file": "data/programs/theatre-arts-ast.json",
+  "program_source": "data/programs/theatre-arts-ast.json, hand-authored for this fixture; the same major also appears as group=\"theatre\" slots in requirements.json, so the two paths can be compared",
+  "student": "Rafa Delacroix (fictional)",
+  "student_id": "99000103"
+}

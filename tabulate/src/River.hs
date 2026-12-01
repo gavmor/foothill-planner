@@ -13,6 +13,8 @@ module River
   , Slice (..)
   , Origin (..)
   , sliceUnits
+  , riverColours
+  , withPalette
   , riverColumns
   , fromToday
   , buildRiver
@@ -31,6 +33,7 @@ import Text.Read (readMaybe)
 import PlanReport (World (..), programSlots, scenario)
 import Planner (Config (..), Fill (..), Pick (..), Plan (..), SlotInst (..), expand, planRolling)
 import Prereq (codesIn)
+import Programs (ProgramRef (..))
 import Requirements (Assumption (..), Slot (..))
 import Route (degreeUnits, offeringsOf)
 import Sankey
@@ -54,6 +57,7 @@ data Origin = Foothill | Ucsc | Ahead deriving (Eq, Show)
 
 data River = River
   { rvProgram :: String
+  , rvPalette :: Int                 -- ^ which colour this programme gets: its place in the list, not its name
   , rvEarned :: Double
   , rvToGo :: Double
   , rvPast :: [Slice]                -- ^ the Foothill transcript so far, a slice per quarter that earned credit
@@ -97,18 +101,28 @@ history t =
   where
     merge xs = [ (k, sum [v | (k', v) <- xs, k' == k]) | k <- nub (map fst xs) ]
 
--- | The ladder for one program on today's audit (UCSC credit not counted).
-buildRiver :: World -> FilePath -> (String, String) -> IO River
+-- | The ladder for one programme on today's audit (UCSC credit not counted).
+buildRiver :: World -> FilePath -> ProgramRef -> IO River
 buildRiver = buildRiverWith False
 
 -- | The same if Foothill accepts the UCSC courses its equivalency list matches and you passed: their units
 -- count as earned, they satisfy the slots the assumptions file names, and the planner runs again.
-buildRiverAccepting :: World -> FilePath -> (String, String) -> IO River
+buildRiverAccepting :: World -> FilePath -> ProgramRef -> IO River
 buildRiverAccepting = buildRiverWith True
 
-buildRiverWith :: Bool -> World -> FilePath -> (String, String) -> IO River
-buildRiverWith assume w dataDir (prog, name) = do
-  ms <- programSlots w dataDir prog
+-- | Which of 'riverColours' a programme draws in. Set it from the programme's place in the resolved
+-- list: a colour must not be chosen by sniffing a display name for a major.
+withPalette :: Int -> River -> River
+withPalette i r = r { rvPalette = i }
+
+-- | Strong colours for programmes, used in the order the programmes were resolved.
+riverColours :: [(Int, Int, Int)]
+riverColours = [(194, 89, 43), (43, 94, 167), (31, 122, 94), (126, 66, 150), (158, 46, 74)]
+
+buildRiverWith :: Bool -> World -> FilePath -> ProgramRef -> IO River
+buildRiverWith assume w dataDir prog = do
+  ms <- programSlots w dataDir (prSlug prog)
+  let name = prTitle prog
   let (cfg, applied) = scenario w ms assume
       p = planRolling 2 cfg
       terms = length (cfgOfferings cfg)
@@ -153,7 +167,7 @@ buildRiverWith assume w dataDir (prog, name) = do
                    ++ intercalate ", " accepted ++ "). Not yet ruled on.")
         else Nothing
       finish = if null open then maybe "now" scQuarter (lastMay slices) else "after " ++ last (wTermNames w)
-  pure (River name earned toGo past ucsc slices ladder finish accepted note left (map (slId . siSlot) open))
+  pure (River name 0 earned toGo past ucsc slices ladder finish accepted note left (map (slId . siSlot) open))
   where lastMay xs = if null xs then Nothing else Just (last xs)
 
 -- | Bars @B:q@ (credits earned before column q) in column q-1, with the column's classes @C:q:course@ above
@@ -227,7 +241,7 @@ riverStyle r placed = Style
                ++ [AText (centre n) (top - 21) "UCSC" 9.5 True violetText "middle" | origin == Ucsc]
           Nothing -> []
       | (layer, n : _) <- M.toList (M.fromListWith (flip (++)) [(pnLayer x, [x]) | x <- pdNodes placed]) ]
-    (sr, sg, sb) = if "Theatre" `isPrefixOf` rvProgram r then (194, 89, 43) else (43, 94, 167)
+    (sr, sg, sb) = riverColours !! (rvPalette r `mod` length riverColours)
     columnOf nid = case nid of
       'C' : ':' : rest -> let q = read (takeWhile (/= ':') rest) in (,) q <$> M.lookup q cols
       _ -> Nothing

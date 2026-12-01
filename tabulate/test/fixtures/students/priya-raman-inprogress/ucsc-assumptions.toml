@@ -1,0 +1,23 @@
+# Fictional student: UCSC courses Foothill's equivalency list might match.
+# Nothing here is a ruling; buildRiverAccepting shows what would follow if it were.
+
+[[assumptions]]
+ucsc = "WRIT 2"
+tes = "WRITING PROGRAM 2"
+grants_slots = ["1B"]
+equivalent_to = ["ENGL C1001"]
+note = "fixture"
+
+[[assumptions]]
+ucsc = "PHIL 9"
+tes = "PHILOSOPHY 9"
+grants_slots = ["3-hum"]
+equivalent_to = ["PHIL 4"]
+note = "fixture"
+
+[[assumptions]]
+ucsc = "MATH 19A"
+tes = "MATHEMATICS 19A"
+grants_slots = []
+equivalent_to = ["MATH 1A"]
+note = "fixture"

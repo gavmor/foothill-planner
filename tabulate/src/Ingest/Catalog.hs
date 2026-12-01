@@ -20,6 +20,8 @@ module Ingest.Catalog
   , isCode
   , Program (..)
   , programDocument
+  , programDocumentNamed
+  , pageTitle
   , catalogIndex
   , programLines
   , ingestCatalog
@@ -183,6 +185,17 @@ unitCheck declared parsed blank = case declared of
   where
     blankNote = if blank == 0 then "" else " (" ++ show blank ++ " slot(s) with no printed unit figure)"
 
+-- | The page's own name for the programme: @\<title\>NAME &lt; Foothill College\</title\>@ -> @\"NAME\"@.
+-- The display name of a programme is the page's business, not this module's, so no major is named here.
+pageTitle :: String -> Maybe String
+pageTitle page = case [t | TagOpen "title" _ : TagText t : _ <- tailsOf (parsePage page)] of
+  t : _ -> let name = trimTail (takeWhile (/= '<') (clean t)) in if null name then Nothing else Just name
+  [] -> Nothing
+  where
+    tailsOf [] = []
+    tailsOf xs@(_ : rest) = xs : tailsOf rest
+    trimTail = reverse . dropWhile (== ' ') . reverse
+
 -- | What a program page comes to, with nothing fetched and nothing written: the JSON
 -- data/programs/<slug>.json holds, the slots in it, and whether the parse accounts for the units
 -- the page declares.
@@ -193,21 +206,28 @@ data Program = Program
   }
 
 -- | A program page as the file that records it. Pure: 'ingestCatalog' fetches the page and writes
--- the file around this. @source@ and @fetched@ are provenance the page itself cannot say.
+-- the file around this. @source@ and @fetched@ are provenance the page itself cannot say. @title@
+-- is read off the page, so no module has to know the programme's display name.
 programDocument :: String -> String -> UTCTime -> [String] -> Either String Program
-programDocument slug source fetched ls = do
+programDocument slug source fetched ls = programDocumentNamed slug Nothing source fetched ls
+
+-- | 'programDocument' with the page title, when the caller has the raw page to read it from.
+programDocumentNamed :: String -> Maybe String -> String -> UTCTime -> [String] -> Either String Program
+programDocumentNamed slug title source fetched ls = do
   (sl, parsed, blank) <- parseCatalog ls
   if null sl then Left "no course list found" else Right ()
   let check = unitCheck (declaredTotal ls) parsed blank
   pure Program
     { pgDocument = object
-        [ "program" .= slug, "source" .= source
+        [ "program" .= slug, "title" .= fromMaybe (defaultTitle slug) title, "source" .= source
         , "fetched" .= formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00" fetched
         , "declared_units" .= declaredUnits ls, "parsed_units" .= parsed, "unit_check" .= check
         , "slots" .= sl ]
     , pgSlots = sl
     , pgCheck = check
     }
+  where
+    defaultTitle = unwords . words . map (\c -> if c == '-' then ' ' else c)
 
 -- | Fetch (or read) a program page and write data/programs/<slug>.json.
 ingestCatalog :: String -> FilePath -> Maybe String -> IO ()
@@ -216,7 +236,7 @@ ingestCatalog slug out override = do
   page <- fetchText url
   now <- getCurrentTime
   let ls = pageLines page
-  pg <- either (\e -> fail (url ++ ": " ++ e)) pure (programDocument slug url now ls)
+  pg <- either (\e -> fail (url ++ ": " ++ e)) pure (programDocumentNamed slug (pageTitle page) url now ls)
   createDirectoryIfMissing True (takeDirectory out)
   BL.writeFile out (encode (pgDocument pg))
   let sl = pgSlots pg

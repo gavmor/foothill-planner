@@ -1,0 +1,374 @@
+{
+  "courses_that_must_appear": {},
+  "derived_from": [
+    "data/programs/film-television-electronic-media-ast.json (the major's slots and counts)",
+    "the Cal-GETC slots in requirements.json (what the audit still lists as needed)",
+    "data/schedule-*.json (which of a slot's courses are offered, their units and prerequisites)",
+    "Capacity.estimateCapacity over foothill.pesc.xml (the per-term unit cap)"
+  ],
+  "edge_cases": [
+    "MDIA 52 is a required major slot (mdia52) that NO schedule snapshot offers, so the slot is provably unfillable inside the horizon and must be reported open, not silently dropped",
+    "List A needs two classes from a two-course list, and only one of them (MDIA 81B) is offered in a single quarter",
+    "one course fills a GE slot and a major slot at once: MDIA 1 covers Area 3 Arts and the mdia1 slot",
+    "a quarter that did not go well (Fall 2025, GPA below 3.0) must not set the unit cap",
+    "CHEM 1A fills both Area 5 Physical Sciences and the Area 5 lab"
+  ],
+  "fixture": "mina-okafor-media",
+  "held": [
+    "COMM 5",
+    "COMM C1000",
+    "ENGL C1000",
+    "ETHN 2",
+    "MATH 48A",
+    "MDIA 1",
+    "PSYC C1000",
+    "SOC 1"
+  ],
+  "not_derived_from": "the planner's current output; nothing here was read back off a run",
+  "notes": [
+    "Area 2 is reachable only through the precalculus chain: MATH 48A is held, so 48B then 48C.",
+    "mdia52 stays open after every quarter in the horizon. Any plan that reports the major complete is wrong; any plan that omits the slot from its open list is wrong too.",
+    "Fall 2025 earned 9 of 9 units but averaged 2.44, so Capacity.wentWell rejects it and the cap comes from Spring 2025 (15 units), the heaviest quarter that did go well."
+  ],
+  "prerequisite_order_required": [
+    {
+      "after": "MATH 48B",
+      "before": "MATH 48A"
+    },
+    {
+      "after": "MATH 48C",
+      "before": "MATH 48B"
+    }
+  ],
+  "program": "film-television-electronic-media-ast",
+  "program_file": "data/programs/film-television-electronic-media-ast.json",
+  "slots_already_satisfied": {
+    "1A": [
+      "ENGL C1000"
+    ],
+    "3-arts": [
+      "MDIA 1"
+    ],
+    "4": [
+      "PSYC C1000",
+      "SOC 1"
+    ],
+    "6": [
+      "ETHN 2"
+    ],
+    "comm5": [
+      "COMM 5"
+    ],
+    "mdia1": [
+      "MDIA 1"
+    ]
+  },
+  "slots_open": [
+    {
+      "codes": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "writing",
+      "id": "1B",
+      "label": "Area 1B: Critical Thinking-English Composition",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ]
+    },
+    {
+      "codes": [
+        "C S 18",
+        "MATH 1A",
+        "MATH 1AH",
+        "MATH 48C",
+        "PSYC 7",
+        "STAT C1000"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "math",
+      "id": "2",
+      "label": "Area 2: Math Concepts & Quantitative Reasoning",
+      "never_offered_in_horizon": [
+        "C S 18"
+      ],
+      "offered_in_horizon": [
+        "MATH 1A",
+        "MATH 1AH",
+        "MATH 48C",
+        "PSYC 7",
+        "STAT C1000"
+      ]
+    },
+    {
+      "codes": [
+        "ENGL 34C",
+        "HUMN 10",
+        "PHIL 1",
+        "PHIL 4"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "3-hum",
+      "label": "Area 3: Humanities",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGL 34C",
+        "HUMN 10",
+        "PHIL 1",
+        "PHIL 4"
+      ]
+    },
+    {
+      "codes": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-phys",
+      "label": "Area 5: Physical Sciences",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 1",
+        "BIOL 1A",
+        "BIOL 10",
+        "BIOL 14"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-bio",
+      "label": "Area 5: Biological Sciences",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ANTH 1",
+        "BIOL 10",
+        "BIOL 14",
+        "BIOL 1A"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-lab",
+      "label": "Area 5: Science Laboratory",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ]
+    },
+    {
+      "codes": [
+        "MDIA 52"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "mdia52",
+      "label": "Required: MDIA 52",
+      "never_offered_in_horizon": [
+        "MDIA 52"
+      ],
+      "offered_in_horizon": []
+    },
+    {
+      "codes": [
+        "MDIA 20",
+        "MDIA 81B"
+      ],
+      "count": 2,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-1",
+      "label": "Complete one course from each area of List A:",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "MDIA 20",
+        "MDIA 81B"
+      ]
+    },
+    {
+      "codes": [
+        "MDIA 2A",
+        "MDIA 3"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-2",
+      "label": "And complete one course from List B:",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "MDIA 2A",
+        "MDIA 3"
+      ]
+    },
+    {
+      "codes": [
+        "HUMN 11",
+        "HUMN 11H",
+        "HUMN 12",
+        "HUMN 12H",
+        "HUMN 13",
+        "MDIA 11",
+        "MDIA 11H",
+        "MDIA 12",
+        "MDIA 12H",
+        "MDIA 13",
+        "MDIA 2B",
+        "MDIA 2C",
+        "MDIA 30",
+        "MDIA 31",
+        "MDIA 5",
+        "MDIA 8A",
+        "MDIA 8B"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-3",
+      "label": "And complete one course from List C:",
+      "never_offered_in_horizon": [
+        "HUMN 11",
+        "HUMN 11H",
+        "HUMN 12",
+        "HUMN 12H",
+        "HUMN 13",
+        "MDIA 8B"
+      ],
+      "offered_in_horizon": [
+        "MDIA 11",
+        "MDIA 11H",
+        "MDIA 12",
+        "MDIA 12H",
+        "MDIA 13",
+        "MDIA 2B",
+        "MDIA 2C",
+        "MDIA 30",
+        "MDIA 31",
+        "MDIA 5",
+        "MDIA 8A"
+      ]
+    }
+  ],
+  "slots_unfillable_in_horizon": [
+    "mdia52"
+  ],
+  "units": {
+    "cap_basis": "heaviest quarter that went well: Winter 2025, Spring 2025",
+    "cap_per_term": 15.0,
+    "degree_units": 90,
+    "earned": 38.0,
+    "min_terms_by_units": 4,
+    "remaining": 52.0
+  },
+  "witness_plan": {
+    "slots_still_open_after": [
+      "mdia52"
+    ],
+    "terms": [
+      {
+        "courses": [
+          {
+            "code": "MATH 48B",
+            "units": 5.0
+          },
+          {
+            "code": "ENGL C1001",
+            "units": 5.0
+          },
+          {
+            "code": "MDIA 2A",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2027",
+        "units": 14.0
+      },
+      {
+        "courses": [
+          {
+            "code": "MATH 48C",
+            "units": 5.0
+          },
+          {
+            "code": "MDIA 20",
+            "units": 4.0
+          },
+          {
+            "code": "MDIA 81B",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027S.json",
+        "term": "Spring 2027",
+        "units": 13.0
+      },
+      {
+        "courses": [
+          {
+            "code": "CHEM 1A",
+            "units": 5.0
+          },
+          {
+            "code": "BIOL 10",
+            "units": 5.0
+          },
+          {
+            "code": "HUMN 10",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2025F.json",
+        "term": "Fall 2027",
+        "units": 14.0
+      },
+      {
+        "courses": [
+          {
+            "code": "MDIA 2C",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2028",
+        "units": 4.0
+      }
+    ],
+    "total_planned_units": 45.0,
+    "what_it_is": "one assignment of courses to quarters that satisfies every rule above: each course offered that quarter, no quarter over the cap, every prerequisite held or taken strictly earlier. The planner may choose a different assignment; the invariants above are what must hold."
+  }
+}

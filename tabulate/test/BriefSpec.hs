@@ -11,10 +11,12 @@ import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
 
 import Brief
 import PlanReport (loadWorld, withCap)
+import Programs (ProgramRef (..), auditProgram)
 import Route (RouteFloor (..))
+import TestPaths (programRef)
 
-programs :: [(String, String)]
-programs = [("theatre", "Theatre AA-T"), ("engineering", "Engineering AS")]
+programs :: [ProgramRef]
+programs = [auditProgram, programRef "engineering"]
 
 load :: IO Brief
 load = do
@@ -41,13 +43,13 @@ briefTests = withResource load (const (pure ())) $ \brief -> testGroup "Brief"
       assertEqual "flags" [False] (map cdCheck (briefNow b))
   , testCase "the second Winter course depends on the UCSC ruling, program by program" $ do
       b <- brief
-      assertEqual "programs" ["Theatre AA-T", "Engineering AS"] (map prProgram (briefWinter b))
+      assertEqual "programs" (map prTitle programs) (map prProgram (briefWinter b))
       assertEqual "audit as is: English first, in both" [["ENGL C1000"], ["ENGL C1000"]] (map (map cdId . prAsIs) (briefWinter b))
       assertEqual "if UCSC counts" [["STAT C1000"], ["ENGL C1003"]] (map (map cdId . prUcsc) (briefWinter b))
       assertEqual "the placement check follows the English course" [True, True] (map (and . map cdCheck . prAsIs) (briefWinter b))
   , testCase "Spring: one row per program, the picks as the audit stands" $ do
       b <- brief
-      assertEqual "programs" ["Theatre AA-T", "Engineering AS"] (map prProgram (briefSpring b))
+      assertEqual "programs" (map prTitle programs) (map prProgram (briefSpring b))
       assertEqual "theatre" (sort ["THTR 20A", "ENGL C1003"]) (sort (map cdId (prAsIs (head (briefSpring b)))))
       assertEqual "engineering" (sort ["MATH 1A", "ENGL C1003"]) (sort (map cdId (prAsIs (briefSpring b !! 1))))
   , testCase "Spring: the same rows again if Foothill accepts the UCSC credit" $ do

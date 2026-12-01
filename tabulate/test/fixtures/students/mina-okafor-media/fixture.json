@@ -1,0 +1,52 @@
+{
+  "degree": "AS Transfer Degree - FH",
+  "edge_cases": [
+    "MDIA 52 is a required major slot (mdia52) that NO schedule snapshot offers, so the slot is provably unfillable inside the horizon and must be reported open, not silently dropped",
+    "List A needs two classes from a two-course list, and only one of them (MDIA 81B) is offered in a single quarter",
+    "one course fills a GE slot and a major slot at once: MDIA 1 covers Area 3 Arts and the mdia1 slot",
+    "a quarter that did not go well (Fall 2025, GPA below 3.0) must not set the unit cap",
+    "CHEM 1A fills both Area 5 Physical Sciences and the Area 5 lab"
+  ],
+  "fictional": true,
+  "files": {
+    "assumptions": "ucsc-assumptions.toml",
+    "audit_layout": "audit-layout.txt",
+    "audit_web": "audit-web.txt",
+    "expected_plan": "expected-plan.json",
+    "foothill_transcript": "foothill.pesc.xml",
+    "preferences": "preferences.toml",
+    "requirements": "requirements.json",
+    "ucsc_transcript": "ucsc.pesc.xml"
+  },
+  "fixture": "mina-okafor-media",
+  "horizon": [
+    "Winter 2027",
+    "Spring 2027",
+    "Fall 2027",
+    "Winter 2028",
+    "Spring 2028",
+    "Fall 2028",
+    "Winter 2029",
+    "Spring 2029"
+  ],
+  "ingest_audit_today": {
+    "audit-layout.txt": {
+      "foothillDoc": "builds a PESC document, one session per quarter",
+      "parseRows": "8 rows",
+      "reconcile": "clean: block unit totals, class counts, total units applied and Area 1 GPA all match",
+      "requirementSlots": "refused: slot 3-arts: label not found (this student has already met that requirement, so the audit does not print its label)"
+    },
+    "audit-web.txt": {
+      "parseRows": "0 rows: one cell per line, so there are no two-space field separators",
+      "reconcile": "nothing to reconcile",
+      "requirementSlots": "refused: no 'AREA 1 - ENGLISH COMMUNICATION  INCOMPLETE' header (no block header and status share a line in the web shape)"
+    },
+    "note": "observed by running this commit's Ingest.Audit over these files; 'refused' records a limitation of the parser, not of the fixture"
+  },
+  "major_title": "Film, Television & Electronic Media for Transfer",
+  "program": "film-television-electronic-media-ast",
+  "program_file": "data/programs/film-television-electronic-media-ast.json",
+  "program_source": "data/programs/film-television-electronic-media-ast.json, ingested from the catalog",
+  "student": "Mina Okafor (fictional)",
+  "student_id": "99000102"
+}

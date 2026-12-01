@@ -18,6 +18,8 @@ module Planner
   , unlockValues
   , slotWeight
   , expand
+  , isMajor
+  , majorGroup
   , SlotInst (..)
   ) where
 
@@ -100,8 +102,14 @@ expand prefs slots =
 subjectOf :: String -> String
 subjectOf = unwords . init . words
 
+-- | The one group name that means "this requirement belongs to the programme", whichever programme
+-- that is. Both sources of slots write it: 'Ingest.Catalog' for a catalog programme and
+-- 'Ingest.Audit' for the major the audit describes.
+majorGroup :: String
+majorGroup = "major"
+
 isMajor :: Slot -> Bool
-isMajor s = slGroup s `elem` ["theatre", "major"]
+isMajor s = slGroup s == majorGroup
 
 isLab :: Slot -> Bool
 isLab s = slId s == "5-lab"

@@ -1,0 +1,20 @@
+<?xml version='1.0' ?>
+<ColTrn:CollegeTranscript xmlns:ColTrn="urn:org:pesc:message:CollegeTranscript:v1.8.0">
+  <TransmissionData>
+    <Source><Organization><OrganizationName>Foothill College (fictional student Jules Nakamura)</OrganizationName></Organization></Source>
+  </TransmissionData>
+  <Student>
+    <AcademicRecord>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Winter 2026</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>ENGL</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>COLLEGE COMPOSITION</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>COMM</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>PUBLIC SPEAKING</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Spring 2026</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>MATH</CourseSubjectAbbreviation><CourseNumber>48A</CourseNumber><CourseTitle>PRECALCULUS I</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>ETHN</CourseSubjectAbbreviation><CourseNumber>5</CourseNumber><CourseTitle>ASIAN AMERICAN STUDIES</CourseTitle></Course>
+      </AcademicSession>
+    </AcademicRecord>
+  </Student>
+</ColTrn:CollegeTranscript>

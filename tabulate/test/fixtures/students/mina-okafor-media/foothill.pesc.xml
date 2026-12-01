@@ -1,0 +1,27 @@
+<?xml version='1.0' ?>
+<ColTrn:CollegeTranscript xmlns:ColTrn="urn:org:pesc:message:CollegeTranscript:v1.8.0">
+  <TransmissionData>
+    <Source><Organization><OrganizationName>Foothill College (fictional student Mina Okafor)</OrganizationName></Organization></Source>
+  </TransmissionData>
+  <Student>
+    <AcademicRecord>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Winter 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>MDIA</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>INTRODUCTION TO FILM STUDIES</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>ENGL</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>COLLEGE COMPOSITION</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>PSYC</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>GENERAL PSYCHOLOGY</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Spring 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>COMM</CourseSubjectAbbreviation><CourseNumber>5</CourseNumber><CourseTitle>MASS COMMUNICATION</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>SOC</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>INTRODUCTION TO SOCIOLOGY</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>COMM</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>PUBLIC SPEAKING</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Fall 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>C</CourseAcademicGrade><CourseSubjectAbbreviation>MATH</CourseSubjectAbbreviation><CourseNumber>48A</CourseNumber><CourseTitle>PRECALCULUS I</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>ETHN</CourseSubjectAbbreviation><CourseNumber>2</CourseNumber><CourseTitle>AFRICAN AMERICAN STUDIES</CourseTitle></Course>
+      </AcademicSession>
+    </AcademicRecord>
+  </Student>
+</ColTrn:CollegeTranscript>

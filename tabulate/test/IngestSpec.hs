@@ -1,11 +1,11 @@
 module IngestSpec (ingestTests) where
 
-import TestPaths (privateDir, realCase)
+import TestPaths (privateDir, realCase, testData)
 import Data.List (isInfixOf)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
-import Ingest.Audit (codesFrom, normNumber, requirementSlots)
+import Ingest.Audit (codesFrom, loadSlotRules, normNumber, requirementSlots, slotRulesPath)
 import Ingest.Pdf (pdfText)
 import Requirements (Slot (..))
 
@@ -15,7 +15,8 @@ auditPdf = privateDir ++ "/foothill_degree_audit_2026-10-24.pdf"
 slotsFromAudit :: IO [Slot]
 slotsFromAudit = do
   text <- pdfText auditPdf
-  either (assertFailure . ("requirementSlots: " ++)) pure (requirementSlots text)
+  rs <- loadSlotRules (slotRulesPath testData)
+  either (assertFailure . ("requirementSlots: " ++)) pure (requirementSlots rs text)
 
 ingestTests :: TestTree
 ingestTests = testGroup "ingest"

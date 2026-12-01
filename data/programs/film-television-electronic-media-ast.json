@@ -1,1 +1,90 @@
-{"declared_units":"Major 29","fetched":"2026-12-01T00:26:34+00:00","parsed_units":29,"program":"film-television-electronic-media-ast","slots":[{"codes":["COMM 5"],"count":1,"distinct_subjects":false,"group":"major","id":"comm5","label":"Required: COMM 5"},{"codes":["MDIA 1","MDIA 1H"],"count":1,"distinct_subjects":false,"group":"major","id":"mdia1","label":"Required: MDIA 1"},{"codes":["MDIA 52"],"count":1,"distinct_subjects":false,"group":"major","id":"mdia52","label":"Required: MDIA 52"},{"codes":["MDIA 20","MDIA 81B"],"count":2,"distinct_subjects":false,"group":"major","id":"select-1","label":"Complete one course from each area of List A:"},{"codes":["MDIA 2A","MDIA 3"],"count":1,"distinct_subjects":false,"group":"major","id":"select-2","label":"And complete one course from List B:"},{"codes":["HUMN 11","HUMN 11H","HUMN 12","HUMN 12H","HUMN 13","MDIA 11","MDIA 11H","MDIA 12","MDIA 12H","MDIA 13","MDIA 2B","MDIA 2C","MDIA 30","MDIA 31","MDIA 5","MDIA 8A","MDIA 8B"],"count":1,"distinct_subjects":false,"group":"major","id":"select-3","label":"And complete one course from List C:"}],"source":"https://catalog.foothill.edu/degrees-certificates/film-television-electronic-media-ast/","unit_check":"parsed units 29 = declared 29"}
+{
+  "program": "film-television-electronic-media-ast",
+  "title": "Film, Television & Electronic Media for Transfer",
+  "declared_units": "Major 29",
+  "fetched": "2026-12-01T00:26:34+00:00",
+  "parsed_units": 29,
+  "slots": [
+    {
+      "codes": [
+        "COMM 5"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "comm5",
+      "label": "Required: COMM 5"
+    },
+    {
+      "codes": [
+        "MDIA 1",
+        "MDIA 1H"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "mdia1",
+      "label": "Required: MDIA 1"
+    },
+    {
+      "codes": [
+        "MDIA 52"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "mdia52",
+      "label": "Required: MDIA 52"
+    },
+    {
+      "codes": [
+        "MDIA 20",
+        "MDIA 81B"
+      ],
+      "count": 2,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-1",
+      "label": "Complete one course from each area of List A:"
+    },
+    {
+      "codes": [
+        "MDIA 2A",
+        "MDIA 3"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-2",
+      "label": "And complete one course from List B:"
+    },
+    {
+      "codes": [
+        "HUMN 11",
+        "HUMN 11H",
+        "HUMN 12",
+        "HUMN 12H",
+        "HUMN 13",
+        "MDIA 11",
+        "MDIA 11H",
+        "MDIA 12",
+        "MDIA 12H",
+        "MDIA 13",
+        "MDIA 2B",
+        "MDIA 2C",
+        "MDIA 30",
+        "MDIA 31",
+        "MDIA 5",
+        "MDIA 8A",
+        "MDIA 8B"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-3",
+      "label": "And complete one course from List C:"
+    }
+  ],
+  "source": "https://catalog.foothill.edu/degrees-certificates/film-television-electronic-media-ast/",
+  "unit_check": "parsed units 29 = declared 29"
+}

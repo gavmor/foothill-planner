@@ -7,6 +7,7 @@ import Test.Tasty (TestTree, testGroup, withResource)
 import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
 
 import PlanReport (World (..), loadWorld, programSlots, scenario, withCap)
+import Programs (auditSlug)
 import Planner (Config (..))
 import Requirements (Slot (..))
 import Route
@@ -96,7 +97,7 @@ routeTests = testGroup "Route to the degree"
           assertEqual "finish" "Spring 2028" (rfFinish rf)
       , testCase "theatre: units, not prerequisites, set the floor" $ do
           w <- world
-          ms <- programSlots w "../data" "theatre"
+          ms <- programSlots w "../data" auditSlug
           let (cfg, _) = scenario w ms False
               rf = routeFloor 12 (offeringsOf w) (cfgHeld cfg) [s | s <- cfgSlots cfg, slWeight s == Nothing] (Just (degreeUnits - 41))
           assertEqual "unit quarters" (Just 5) (rfUnitQuarters rf)

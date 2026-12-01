@@ -161,9 +161,12 @@ plannerTests = testGroup "schedule logic"
       [ realCase "requirement slots copied from the audit" $ do
           slots <- loadSlots (privateDir ++ "/requirements.json")
           let get i = head [s | s <- slots, slId s == i]
+              majors = [s | s <- slots, slGroup s == "major"]
           assertEqual "area 2 eligible codes" 18 (length (slCodes (get "2")))
           assertEqual "1A codes" ["ENGL C1000", "ENGL C1000H", "ESLL 26"] (slCodes (get "1A"))
-          assertEqual "support count / codes" (4, 9) (slCount (get "major-support"), length (slCodes (get "major-support")))
+          -- the major slots are whatever the audit named, under the one neutral group
+          assertEqual "the heaviest major slot" (4, 9)
+            (maximum [(slCount s, length (slCodes s)) | s <- majors])
           assertEqual "area 4 needs 2 distinct subjects" (2, True) (slCount (get "4"), slDistinct (get "4"))
       , testCase "schedule snapshots match the section counts the pages declared" $ do
           w <- loadSchedule "../data/schedule-2027W.json"

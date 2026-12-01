@@ -10,7 +10,7 @@
 -- Letter portrait in points, so sizes are print sizes (nothing under 8 pt); white paper, no background.
 module RoadPage (RoadPage (..), renderRoadPage) where
 
-import Data.List (intercalate, intersect, isPrefixOf)
+import Data.List (intercalate, intersect)
 import Text.XML.Light
 
 import River
@@ -39,11 +39,15 @@ paleFill = "#F6F4EF"
 violet = "#6B4FA0"
 violetTint = "#F1EDF8"
 
--- | Strong colour and tint for a programme.
+-- | Strong colour and tint for a programme, by its place in the resolved programme list. A colour
+-- is never chosen by testing a display name for a major.
+roadColours :: [(String, String)]
+roadColours =
+  [ ("#C2592B", "#FDF2EC"), ("#2B5EA7", "#EEF4FC"), ("#1F7A5E", "#EBF6F2")
+  , ("#7E4296", "#F5EEF9"), ("#9E2E4A", "#FBEDF1") ]
+
 colours :: River -> (String, String)
-colours r
-  | "Theatre" `isPrefixOf` rvProgram r = ("#C2592B", "#FDF2EC")
-  | otherwise = ("#2B5EA7", "#EEF4FC")
+colours r = roadColours !! (rvPalette r `mod` length roadColours)
 
 renderRoadPage :: RoadPage -> String
 renderRoadPage p = ppTopElement root

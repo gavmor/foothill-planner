@@ -1,0 +1,538 @@
+{
+  "courses_that_must_appear": {
+    "major-acting": "THTR 20A",
+    "thtr20a": "THTR 20A"
+  },
+  "derived_from": [
+    "data/programs/theatre-arts-ast.json (the major's slots and counts)",
+    "the Cal-GETC slots in requirements.json (what the audit still lists as needed)",
+    "data/schedule-*.json (which of a slot's courses are offered, their units and prerequisites)",
+    "Capacity.estimateCapacity over foothill.pesc.xml (the per-term unit cap)"
+  ],
+  "edge_cases": [
+    "the only fixture whose audit today's Ingest.Audit.requirementSlots parses in full: every one of the fourteen labels in Ingest.Audit.slotTable is still needed, and the slot table names Theatre Arts requirements and nothing else. This is the regression anchor the refactor must keep passing",
+    "a withdrawal: Spring 2025 earned its units but has a W, so Capacity.wentWell rejects the quarter, and the course withdrawn from (THTR 1) is the major's first requirement, still open",
+    "the same major expressed twice - as audit slots (group \"theatre\") in requirements.json and as data/programs/theatre-arts-ast.json - must produce the same requirement set",
+    "THTR 27 is in the support-course list and is in no schedule snapshot, so the slot's four classes must come from the four codes that are offered",
+    "THTR 47A and THTR 49A need a pre-arranged audition, which Prereq reports as PrCheck: allowed, but penalised against THTR 45A, which has no prerequisite",
+    "THTR 21A is offered in Winter and Fall only and THTR 40A in Winter only, so the four support courses cannot all be taken in one quarter",
+    "courses on the record that satisfy nothing: ART 4A, 4B and 4D are art history, not the ART 1 or ART 2A the Area 3 Arts list names, and MATH 48A and 48B are below the Area 2 line"
+  ],
+  "fixture": "rafa-delacroix-theatre",
+  "held": [
+    "ART 4A",
+    "ART 4B",
+    "ART 4D",
+    "COMM 4",
+    "MATH 48A",
+    "MATH 48B"
+  ],
+  "not_derived_from": "the planner's current output; nothing here was read back off a run",
+  "notes": [
+    "THTR 1 was withdrawn from, not passed, so major-intro is still open and THTR 1 may be planned again.",
+    "Nothing on the record fills a Cal-GETC slot, so all ten are open and the audit prints all ten.",
+    "Area 4 needs two classes from two different subjects: SOC 1 and PSYC C1000.",
+    "THTR 21A has no prerequisite; THTR 21B and 21C do, but neither is in the support list.",
+    "Area 2 is filled by STAT C1000, whose prerequisite is a placement process rather than a named course: Prereq reports PrCheck, so the planner may use it but flags it.",
+    "CHEM 1A fills Area 5 Physical Sciences and the Area 5 lab at once."
+  ],
+  "prerequisite_order_required": [
+    {
+      "after": "THTR 20B",
+      "before": "THTR 20A"
+    },
+    {
+      "after": "ENGL C1001",
+      "before": "ENGL C1000"
+    }
+  ],
+  "program": "theatre-arts-ast",
+  "program_file": "data/programs/theatre-arts-ast.json",
+  "slots_already_satisfied": {},
+  "slots_open": [
+    {
+      "codes": [
+        "ENGL C1000",
+        "ENGL C1000H",
+        "ESLL 26"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "writing",
+      "id": "1A",
+      "label": "Area 1A: English Composition",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGL C1000",
+        "ENGL C1000H",
+        "ESLL 26"
+      ]
+    },
+    {
+      "codes": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "writing",
+      "id": "1B",
+      "label": "Area 1B: Critical Thinking-English Composition",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ]
+    },
+    {
+      "codes": [
+        "C S 18",
+        "MATH 1A",
+        "MATH 1AH",
+        "MATH 48C",
+        "PSYC 7",
+        "STAT C1000"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "math",
+      "id": "2",
+      "label": "Area 2: Math Concepts & Quantitative Reasoning",
+      "never_offered_in_horizon": [
+        "C S 18"
+      ],
+      "offered_in_horizon": [
+        "MATH 1A",
+        "MATH 1AH",
+        "MATH 48C",
+        "PSYC 7",
+        "STAT C1000"
+      ]
+    },
+    {
+      "codes": [
+        "ART 1",
+        "ART 2A",
+        "DANC 10",
+        "MDIA 1",
+        "MDIA 1H"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "3-arts",
+      "label": "Area 3: Arts",
+      "never_offered_in_horizon": [
+        "MDIA 1H"
+      ],
+      "offered_in_horizon": [
+        "ART 1",
+        "ART 2A",
+        "DANC 10",
+        "MDIA 1"
+      ]
+    },
+    {
+      "codes": [
+        "ENGL 34C",
+        "HUMN 10",
+        "PHIL 1",
+        "PHIL 4"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "3-hum",
+      "label": "Area 3: Humanities",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGL 34C",
+        "HUMN 10",
+        "PHIL 1",
+        "PHIL 4"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 2A",
+        "ECON 1A",
+        "POLS C1000",
+        "PSYC C1000",
+        "SOC 1"
+      ],
+      "count": 2,
+      "distinct_subjects": true,
+      "group": "ge",
+      "id": "4",
+      "label": "Area 4: Social & Behavioral Sciences (2 disciplines)",
+      "never_offered_in_horizon": [
+        "ECON 1A"
+      ],
+      "offered_in_horizon": [
+        "ANTH 2A",
+        "POLS C1000",
+        "PSYC C1000",
+        "SOC 1"
+      ]
+    },
+    {
+      "codes": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-phys",
+      "label": "Area 5: Physical Sciences",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 1",
+        "BIOL 1A",
+        "BIOL 10",
+        "BIOL 14"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-bio",
+      "label": "Area 5: Biological Sciences",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ANTH 1",
+        "BIOL 10",
+        "BIOL 14",
+        "BIOL 1A"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-lab",
+      "label": "Area 5: Science Laboratory",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ]
+    },
+    {
+      "codes": [
+        "ETHN 1",
+        "ETHN 2",
+        "ETHN 3",
+        "ETHN 4",
+        "ETHN 5"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "6",
+      "label": "Area 6: Ethnic Studies",
+      "never_offered_in_horizon": [
+        "ETHN 4"
+      ],
+      "offered_in_horizon": [
+        "ETHN 1",
+        "ETHN 2",
+        "ETHN 3",
+        "ETHN 5"
+      ]
+    },
+    {
+      "codes": [
+        "THTR 1",
+        "THTR 2A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "thtr1",
+      "label": "Required: THTR 1",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "THTR 1",
+        "THTR 2A"
+      ]
+    },
+    {
+      "codes": [
+        "THTR 20A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "thtr20a",
+      "label": "Required: THTR 20A",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "THTR 20A"
+      ]
+    },
+    {
+      "codes": [
+        "THTR 45A",
+        "THTR 47A",
+        "THTR 49A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-1",
+      "label": "Select one performance or production course:",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "THTR 45A",
+        "THTR 47A",
+        "THTR 49A"
+      ]
+    },
+    {
+      "codes": [
+        "THTR 20B",
+        "THTR 21A",
+        "THTR 25",
+        "THTR 27",
+        "THTR 40A"
+      ],
+      "count": 4,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-2",
+      "label": "Select 16-18 units from the following:",
+      "never_offered_in_horizon": [
+        "THTR 27"
+      ],
+      "offered_in_horizon": [
+        "THTR 20B",
+        "THTR 21A",
+        "THTR 25",
+        "THTR 40A"
+      ]
+    },
+    {
+      "codes": [
+        "THTR 1",
+        "THTR 2A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "theatre",
+      "id": "major-intro",
+      "label": "Major: Intro to Theatre/Dramatic Lit",
+      "never_offered_in_horizon": [],
+      "note": "the same requirement as the program slot above, but read off the audit instead of the catalog; PlanReport.programSlots takes this path when the target is named \"theatre\"",
+      "offered_in_horizon": [
+        "THTR 1",
+        "THTR 2A"
+      ]
+    },
+    {
+      "codes": [
+        "THTR 20A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "theatre",
+      "id": "major-acting",
+      "label": "Major: Acting I",
+      "never_offered_in_horizon": [],
+      "note": "the same requirement as the program slot above, but read off the audit instead of the catalog; PlanReport.programSlots takes this path when the target is named \"theatre\"",
+      "offered_in_horizon": [
+        "THTR 20A"
+      ]
+    },
+    {
+      "codes": [
+        "THTR 45A",
+        "THTR 47A",
+        "THTR 49A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "theatre",
+      "id": "major-prod",
+      "label": "Major: Performance/Technical Theatre Production",
+      "never_offered_in_horizon": [],
+      "note": "the same requirement as the program slot above, but read off the audit instead of the catalog; PlanReport.programSlots takes this path when the target is named \"theatre\"",
+      "offered_in_horizon": [
+        "THTR 45A",
+        "THTR 47A",
+        "THTR 49A"
+      ]
+    },
+    {
+      "codes": [
+        "THTR 20B",
+        "THTR 21A",
+        "THTR 25",
+        "THTR 27",
+        "THTR 40A"
+      ],
+      "count": 4,
+      "distinct_subjects": false,
+      "group": "theatre",
+      "id": "major-support",
+      "label": "Major: Support Courses (16-18 units)",
+      "never_offered_in_horizon": [
+        "THTR 27"
+      ],
+      "note": "the same requirement as the program slot above, but read off the audit instead of the catalog; PlanReport.programSlots takes this path when the target is named \"theatre\"",
+      "offered_in_horizon": [
+        "THTR 20B",
+        "THTR 21A",
+        "THTR 25",
+        "THTR 40A"
+      ]
+    }
+  ],
+  "slots_unfillable_in_horizon": [],
+  "units": {
+    "cap_basis": "heaviest quarter that went well: Fall 2024, Winter 2025",
+    "cap_per_term": 14.0,
+    "degree_units": 90,
+    "earned": 27.0,
+    "min_terms_by_units": 5,
+    "remaining": 63.0
+  },
+  "witness_plan": {
+    "slots_still_open_after": [],
+    "terms": [
+      {
+        "courses": [
+          {
+            "code": "ENGL C1000",
+            "units": 5.0
+          },
+          {
+            "code": "THTR 1",
+            "units": 4.0
+          },
+          {
+            "code": "THTR 20A",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2027",
+        "units": 13.0
+      },
+      {
+        "courses": [
+          {
+            "code": "ENGL C1001",
+            "units": 5.0
+          },
+          {
+            "code": "THTR 20B",
+            "units": 4.0
+          },
+          {
+            "code": "THTR 45A",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027S.json",
+        "term": "Spring 2027",
+        "units": 13.0
+      },
+      {
+        "courses": [
+          {
+            "code": "THTR 21A",
+            "units": 4.0
+          },
+          {
+            "code": "THTR 25",
+            "units": 4.0
+          },
+          {
+            "code": "STAT C1000",
+            "units": 5.0
+          }
+        ],
+        "schedule": "data/schedule-2025F.json",
+        "term": "Fall 2027",
+        "units": 13.0
+      },
+      {
+        "courses": [
+          {
+            "code": "THTR 40A",
+            "units": 4.0
+          },
+          {
+            "code": "CHEM 1A",
+            "units": 5.0
+          },
+          {
+            "code": "ETHN 1",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2028",
+        "units": 13.0
+      },
+      {
+        "courses": [
+          {
+            "code": "MDIA 1",
+            "units": 4.0
+          },
+          {
+            "code": "PHIL 4",
+            "units": 4.0
+          },
+          {
+            "code": "ANTH 1",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027S.json",
+        "term": "Spring 2028",
+        "units": 12.0
+      },
+      {
+        "courses": [
+          {
+            "code": "SOC 1",
+            "units": 5.0
+          },
+          {
+            "code": "PSYC C1000",
+            "units": 5.0
+          }
+        ],
+        "schedule": "data/schedule-2025F.json",
+        "term": "Fall 2028",
+        "units": 10.0
+      }
+    ],
+    "total_planned_units": 74.0,
+    "what_it_is": "one assignment of courses to quarters that satisfies every rule above: each course offered that quarter, no quarter over the cap, every prerequisite held or taken strictly earlier. The planner may choose a different assignment; the invariants above are what must hold."
+  }
+}

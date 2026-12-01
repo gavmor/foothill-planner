@@ -1,0 +1,186 @@
+Fictional Degree Works audit for Rafa Delacroix (no real student appears in this file).
+Shape: `pdftotext -layout` output of the printed PDF worksheet, i.e. a two-column page where the
+requirement label sits at the left and its "Still needed" list at the right, and a wrapped list
+continues on lines indented past column 40.  Ingest.Audit is written against exactly this shape.
+
+         Foothill - De Anza District                                                                 Delacroix, Rafa - 99000103
+
+
+Foothill - De Anza District
+
+                                                                                 Degree progress
+Student name                 Delacroix, Rafa
+                                                                                                                            Overall GPA
+Student ID                   99000103
+
+Degree                       AA Transfer Degree - FH
+                                                                                        0%                        30%                       3.56
+Audit date                   10/24/2026 10:34 PM
+                                                                                     Requirements                  Units
+
+
+
+
+Level Foothill Undergraduate Major Theatre Arts for Transfer FH College Foothill College
+
+
+
+
+Degree - Associate in Arts Transfer                                    INCOMPLETE
+
+Units required: 90      Units applied: 27    Catalog year: 2026-2027          GPA: 3.56
+
+
+
+   Cal-GETC                                           Still needed:      See California GE Transfer Curriculum, FH section
+
+
+   Major Requirements                                 Still needed:      See Theatre Arts for Transfer section
+
+
+
+
+AREA 1 - ENGLISH COMMUNICATION                                                 INCOMPLETE
+
+Units required: 12      Units applied: 5     Catalog year: 2026-2027          GPA: 3.70
+
+Unmet conditions for this set of requirements:         12-15 credits are required. You currently have 5, you still need 7 more credits.
+
+
+   English Communication
+
+
+     Area 1A: English Composition                     Still needed:      4 to 5 Units and 1 Class in ENGL C1000 or C1000H or ESLL F026.
+
+     Area 1B: Critical Thinking-English Composition   Still needed:      4 to 5 Units in ENGL C1003 or C1003H or C1001 or C1001H or PHIL F001.
+
+     Area 1C: Oral Communication                      COMM F004.       GROUP DISCUSSION                               A-        5     2024        Fall
+                                                                                                                                    Foothill
+
+
+
+
+AREA 2 - MATH CONCEPTS & QUANTITATIVE REASONING                                INCOMPLETE
+
+Units required: 4       Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+  AREA 2 - MATHEMATICAL CONCEPTS &                    Still needed:      1 Class in C_S F018. or MATH F001A or F01AH or F048C or PSYC F007. or
+  QUANTITATIVE REASONING
+                                                                         STAT C1000
+
+
+
+
+AREA 3 - ARTS & HUMANITIES                                                     INCOMPLETE
+
+Units required: 8       Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+   Arts                                               Still needed:      4 Units in ART F001. or F002A or DANC F010. or MDIA F001. or F001H
+
+   Humanities                                         Still needed:      4 Units in ENGL F034C or HUMN F010. or PHIL F001. or F004.
+
+
+
+
+AREA 4 - SOCIAL & BEHAVIORAL SCIENCES                                          INCOMPLETE
+
+Units required: 8       Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+   AREA 4 - SOCIAL & BEHAVIORAL SCIENCES              Still needed:      2 Classes in ANTH F002A or ECON F001A or POLS C1000 or PSYC C1000 or
+                                                                         SOC F001.
+                                                      NOTE: Two academic disciplines are required.
+
+
+
+
+AREA 5 - PHYSICAL & BIOLOGICAL SCIENCES                                        INCOMPLETE
+
+Units required: 9       Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+     Physical Sciences                                Still needed:      1 Class in ASTR F010A or CHEM F001A or GEOG F001. or PHYS F002A
+
+     Biological Sciences                              Still needed:      1 Class in ANTH F001. or BIOL F001A or F010. or F014.
+
+     Science Laboratory Courses                       Still needed:      1 Class in ANTH F001L or BIOL F001A or CHEM F001A
+
+
+
+
+AREA 6 - ETHNIC STUDIES                                                        INCOMPLETE
+
+Units required: 4       Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+   Area 6- Ethnic Studies                             Still needed:      1 Class in ETHN F001. or F002. or F003. or F004. or F005.
+
+
+
+
+Theatre Arts for Transfer                            INCOMPLETE
+
+Units required: 28      Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+
+     Intro to Theatre/Dramatic Lit                    Still needed:      1 Class in THTR F001. or F002A
+
+     Acting I                                         Still needed:      1 Class in THTR F020A
+
+     Performance/Technical Theatre Production         Still needed:      1 Class in THTR F049A or F045A or F047A
+
+     Support Courses: 16-18 units                     Still needed:      4 Classes in THTR F020B or F021A or F025. or F027. or F040A
+
+
+
+
+Electives              Units applied: 22           Classes applied: 5
+
+Course                     Title                                                               Grade        Units          Term                                           Repeated
+
+
+ART F004A                  ART HISTORY: PREHISTORIC TO GOTHIC                                  A            4              2024 Fall Foothill
+
+ART F004B                  ART HISTORY: RENAISSANCE TO MODERN                                  B+           4              2025 Winter Foothill
+
+ART F004D                  ART HISTORY: ARTS OF ASIA                                           B            4              2025 Spring Foothill
+
+MATH F048A                 PRECALCULUS I                                                       B+           5              2024 Fall Foothill
+
+MATH F048B                 PRECALCULUS II                                                      A            5              2025 Winter Foothill
+
+
+
+
+Not Counted            Units applied: 0            Classes applied: 1
+
+Course                     Title                                                               Grade        Units          Term                                           Repeated
+
+
+THTR F001.                 INTRODUCTION TO THEATRE                                             W            0              2025 Spring Foothill
+
+
+
+
+In-progress            Units applied: 0            Classes applied: 0
+
+Course                     Title                                                               Grade        Units          Term                                           Repeated
+
+
+
+
+
+Legend
+           Complete                                                                                            Not complete
+
+Disclaimer
+This fictional audit exists only so the parser has something to read in the test suite.
