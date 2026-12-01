@@ -787,8 +787,12 @@ parserBaselineTests dir = testGroup (takeFileName dir) $ case mfPaste mf of
             in [ "the paste prints " ++ show (length (wpRecords wp)) ++ " record(s); parseRows "
                    ++ "found " ++ show (length rows)
                | length rows /= length (wpRecords wp) ]
-               ++ [ "record " ++ prCode r ++ " is not among the rows parsed: " ++ unwords printed
-                  | r <- wpRecords wp, prCode r `notElem` printed ]
+               -- the paste spells a record "MDIA F001."; the planner spells it "MDIA 1", so the
+               -- comparison has to go through the same resolver the requirement lists use.
+               ++ [ "record " ++ prCode r ++ ", which the planner spells " ++ show spelled
+                      ++ ", is not among the rows parsed: " ++ unwords printed
+                  | r <- wpRecords wp, spelled <- stickyCodes [prCode r]
+                  , spelled `notElem` printed ]
         ]
   where
     mf = manifestOf dir
