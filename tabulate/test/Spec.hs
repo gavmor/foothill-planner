@@ -20,6 +20,7 @@ import PatSpec (patTests)
 import TesSpec (tesTests)
 import IngestSpec (ingestTests)
 import CatalogSpec (catalogTests)
+import CatalogDriftSpec (catalogDriftTests)
 import AuditFormatSpec (auditFormatTests)
 import PlannerSpec (plannerTests)
 import InvariantSpec (invariantTests)
@@ -33,7 +34,7 @@ loadUcsc = do
   either (assertFailure . ("parse: " ++)) pure (parseTranscript src)
 
 main :: IO ()
-main = defaultMain $ testGroup "all" [plannerTests, invariantTests, slugGuardTests, ingestTests, catalogTests, auditFormatTests, configTests, tesTests, sankeyTests, sankeySvgTests, sankeyJsonTests, private "sankey plan" sankeyPlanTests, private "route" routeTests, private "brief" briefTests, briefSvgTests, riverTests, roadPageTests, private "ucsc transcript" ucscTests, capacityTests, patTests]
+main = defaultMain $ testGroup "all" [plannerTests, invariantTests, slugGuardTests, ingestTests, catalogTests, catalogDriftTests, auditFormatTests, configTests, tesTests, sankeyTests, sankeySvgTests, sankeyJsonTests, private "sankey plan" sankeyPlanTests, private "route" routeTests, private "brief" briefTests, briefSvgTests, riverTests, roadPageTests, private "ucsc transcript" ucscTests, capacityTests, patTests]
 
 ucscTests :: TestTree
 ucscTests = testGroup "ucsc.pesc.xml"
