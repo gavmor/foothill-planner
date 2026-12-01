@@ -1,9 +1,14 @@
+{-# LANGUAGE OverloadedStrings #-}
 module CatalogSpec (catalogTests) where
 
-import Test.Tasty (TestTree, testGroup)
+import Data.Aeson (encode, object, (.=))
+import Data.Time (UTCTime (..), fromGregorian, secondsToDiffTime)
+import Test.Tasty (TestTree, testGroup, withResource)
 import Test.Tasty.HUnit (assertEqual, assertFailure, testCase)
 
-import Ingest.Catalog (declaredTotal, declaredUnits, pageLines, parseCatalog)
+import Ingest.Catalog
+  ( Program (..), catalogIndex, declaredTotal, declaredUnits, pageLines, parseCatalog
+  , programDocument, programLines )
 import Requirements (Slot (..))
 
 -- Catalog pages saved from catalog.foothill.edu (public course catalog, no student data).
@@ -18,6 +23,24 @@ parsed name = do
 -- | slot id -> (classes needed, codes).
 shape :: [Slot] -> [(String, (Int, [String]))]
 shape ss = [(slId s, (slCount s, slCodes s)) | s <- ss]
+
+-- Where a page came from and when: provenance the caller supplies, not the page.
+engineeringUrl :: String
+engineeringUrl = "https://catalog.foothill.edu/degrees-certificates/engineering/"
+
+fetchedAt :: UTCTime
+fetchedAt = UTCTime (fromGregorian 2026 11 27) (secondsToDiffTime (20 * 3600 + 25 * 60 + 31))
+
+fetchedText :: String
+fetchedText = "2026-11-27T20:25:31+00:00"
+
+-- The Engineering page as `ingestCatalog` sees it: what it would write, without writing it.
+engineeringProgram :: IO (Program, [String])
+engineeringProgram = do
+  ls <- fixture "engineering.html"
+  pg <- either (assertFailure . ("programDocument: " ++)) pure
+          (programDocument "engineering" engineeringUrl fetchedAt ls)
+  pure (pg, ls)
 
 catalogTests :: TestTree
 catalogTests = testGroup "catalog degree pages"
@@ -63,6 +86,85 @@ catalogTests = testGroup "catalog degree pages"
           assertEqual "declared" (Just 73) (declaredTotal ls)
           assertEqual "parsed units" 73 units
           assertEqual "slots with no printed unit figure" 0 blank
+      ]
+  , withResource engineeringProgram (const (pure ())) $ \res ->
+      testGroup "the Engineering page as the document the file holds"
+        [ testCase "the slots come from the page's last course table, not its suggested preparation one" $ do
+            (pg, _) <- res
+            let codes = concatMap slCodes (pgSlots pg)
+            assertEqual "suggested preparation only" []
+              [c | c <- ["MATH 48C", "MATH 47", "CHEM 25", "PHYS 2A", "PHYS 6"], c `elem` codes]
+            assertEqual "core" ["CHEM 1A", "CHEM 1B", "ENGR 10"] (take 3 codes)
+        , testCase "the document is the slug, the caller's source and fetch time, and what the page yields" $ do
+            (pg, _) <- res
+            assertEqual "json"
+              (encode (object
+                [ "program" .= ("engineering" :: String), "source" .= engineeringUrl
+                , "fetched" .= fetchedText, "declared_units" .= ("Major 73" :: String)
+                , "parsed_units" .= (73 :: Double), "unit_check" .= pgCheck pg
+                , "slots" .= pgSlots pg ]))
+              (encode (pgDocument pg))
+        , testCase "the unit check says the parse accounts for the declared total" $ do
+            (pg, _) <- res
+            assertEqual "check" "parsed units 73 = declared 73" (pgCheck pg)
+        ]
+  , testGroup "a program page that does not parse"
+      [ testCase "no course table at all is an error, not an empty program" $
+          assertEqual "error" (Left "no 'Course List' table on the page")
+            (fmap pgCheck (programDocument "nope" engineeringUrl fetchedAt ["Degrees & Certificates", "Nothing here"]))
+      , testCase "a course table with no courses in it is an error too" $
+          assertEqual "error" (Left "no course list found")
+            (fmap pgCheck (programDocument "nope" engineeringUrl fetchedAt ["Course List", "Total Units"]))
+      ]
+  , withResource (readFile "test/fixtures/catalog/index.html") (const (pure ())) $ \page ->
+      testGroup "the index page, as (slug, title) pairs"
+        [ testCase "every program on the trimmed page, sorted by slug, with the by-type links the page also offers" $ do
+            html <- page
+            assertEqual "pairs"
+              [ ("aa", "Associate in Arts (AA) Degrees")
+              , ("accounting", "Accounting")
+              , ("anthropology", "Anthropology")
+              , ("anthropology-aat", "Anthropology, AA-T")
+              , ("apprenticeship-sheet-metal", "Apprenticeship - Sheet Metal")
+              , ("art-history-aat", "Art History, AA-T")
+              , ("artificial-intelligence", "Artificial Intelligence")
+              , ("as", "Associate in Science (AS) Degrees")
+              , ("by-type", "Degrees & Certificates by Type")
+              , ("child-adolescent-development-aat", "Child and Adolescent Development, AA-T")
+              , ("computer-science", "Computer Science")
+              , ("computer-science-ast", "Computer Science, AS-T")
+              , ("cte", "Career Technical Education (CTE) Degrees & Certificates")
+              , ("engineering", "Engineering")
+              , ("english", "English")
+              , ("environmental-horticulture-design", "Environmental Horticulture and Design") ]
+              (catalogIndex html)
+        , testCase "nothing that is not a program page: no PDF, no requirements page, no site navigation" $ do
+            html <- page
+            let slugs = map fst (catalogIndex html)
+            assertEqual "rejected" []
+              [s | s <- ["degrees-certificates.pdf", "aa-as-requirements", "courses-az", "course-search"], s `elem` slugs]
+        , testCase "printed as slug<TAB>title, which is what `ingest catalog --list` writes" $ do
+            html <- page
+            let ls = programLines (catalogIndex html)
+            assertEqual "lines" 16 (length ls)
+            assertEqual "first" "aa\tAssociate in Arts (AA) Degrees" (head ls)
+            assertEqual "last" "environmental-horticulture-design\tEnvironmental Horticulture and Design" (last ls)
+        ]
+  , testGroup "which links on an index page count"
+      [ testCase "a slug linked more than once keeps the first anchor's title; an anchor with no text is dropped" $
+          assertEqual "pairs" [("art", "Art"), ("engineering", "Engineering")]
+            (catalogIndex (concat
+              [ "<ul>"
+              , "<li><a href=\"/degrees-certificates/engineering/\">Engineering</a></li>"
+              , "<li><a href=\"/degrees-certificates/art/\"></a></li>"
+              , "<li><a href=\"/degrees-certificates/art/\">Art</a></li>"
+              , "<li><a href=\"/degrees-certificates/art/\">Art, again</a></li>"
+              , "</ul>" ]))
+      , testCase "an absolute catalog URL is the same link as the path" $
+          assertEqual "pairs" [("engineering", "Engineering")]
+            (catalogIndex "<a href=\"https://catalog.foothill.edu/degrees-certificates/engineering/\">Engineering</a>")
+      , testCase "a page with no program links on it yields nothing" $
+          assertEqual "pairs" [] (catalogIndex "<html><body><a href=\"/about-us/\">About Us</a></body></html>")
       ]
   ]
   where
