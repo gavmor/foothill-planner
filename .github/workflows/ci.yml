@@ -1,0 +1,68 @@
+name: ci
+
+# Runs the tabulate test suite (`cabal test`) with the ghcup GHC 9.10.3 pinned by tabulate/cabal.project.
+# Toolchain (ghcup, cabal) is pinned in tabulate/mise.toml; same pattern as gavmor/tidal-studio.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: tabulate
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jdx/mise-action@v2
+        with:
+          working_directory: tabulate
+          install: true
+          cache: true
+
+      # ghcup is installed by mise; it downloads the compiler. Bump the key prefix to refresh the cache.
+      - name: Cache GHC and cabal store
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.ghcup
+            ~/.cabal/packages
+            ~/.local/state/cabal/store
+            tabulate/dist-newstyle
+          key: ghc1-${{ hashFiles('tabulate/mise.toml', 'tabulate/cabal.project', 'tabulate/cabal.project.freeze', 'tabulate/*.cabal') }}
+          restore-keys: ghc1-
+
+      - name: Install GHC 9.10.3 (idempotent) and update the package index
+        run: ghcup install ghc 9.10.3 --set && cabal update
+
+      - run: mise run doctor
+
+      - name: cabal test
+        run: |
+          set -o pipefail
+          cabal test --test-show-details=direct 2>&1 | tee "$RUNNER_TEMP/cabal-test.log"
+
+      - name: Tabulate cabal test results
+        if: always()
+        run: |
+          {
+            echo "## cabal test (GHC 9.10.3)"
+            echo
+            echo "| Result | Count |"
+            echo "|---|---|"
+            echo "| passed | $(grep -cE ': OK' "$RUNNER_TEMP/cabal-test.log" || true) |"
+            echo "| failed | $(grep -cE ': FAIL' "$RUNNER_TEMP/cabal-test.log" || true) |"
+            echo
+            grep -E 'All [0-9]+ tests passed|[0-9]+ out of [0-9]+ tests failed|Test suite .*: (PASS|FAIL)' "$RUNNER_TEMP/cabal-test.log" | sed 's/^/- /' || true
+          } >> "$GITHUB_STEP_SUMMARY"
