@@ -19,22 +19,33 @@ module Ingest.Catalog
   , declaredTotal
   , isCode
   , Program (..)
+  , UnitCheck (..)
+  , checkUnits
+  , unreadableReason
   , programDocument
   , programDocumentNamed
+  , unreadableDocument
   , pageTitle
+  , awardTypes
+  , awardKind
   , catalogIndex
+  , programAnchors
   , programLines
   , ingestCatalog
+  , ingestIndex
   , listPrograms
   ) where
 
+import Control.Concurrent (threadDelay)
+import Control.Exception (SomeException, try)
 import Data.Aeson (Value, object, (.=), encode)
+import Data.Aeson.Types (Pair)
 import qualified Data.ByteString.Lazy as BL
-import Data.Char (isAlpha, isDigit, isLower, isUpper, toLower)
+import Data.Char (isAlpha, isDigit, isLower, isSpace, isUpper, toLower)
 import Data.List (isPrefixOf, nub, sort, stripPrefix)
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Time (UTCTime, defaultTimeLocale, formatTime, getCurrentTime)
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist)
 import System.FilePath (takeDirectory)
 import Text.HTML.TagSoup
 
@@ -42,8 +53,11 @@ import Ingest.Html
 import Ingest.Http
 import Requirements (Slot (..))
 
+indexUrl :: String
+indexUrl = "https://catalog.foothill.edu/degrees-certificates/"
+
 pageUrl :: String -> String
-pageUrl slug = "https://catalog.foothill.edu/degrees-certificates/" ++ slug ++ "/"
+pageUrl slug = indexUrl ++ slug ++ "/"
 
 -- | Lines of text, one per text node line, with scripts removed and non-breaking spaces normalised.
 pageLines :: String -> [String]
@@ -175,13 +189,35 @@ declaredTotal ls = case words (declaredUnits ls) of
 showUnits :: Double -> String
 showUnits u = if u == fromInteger (round u) then show (round u :: Integer) else show u
 
+-- | What the page's own Units column says about the parse: the figures the parse summed, and the
+-- total the page declares for them when it declares one.
+data UnitCheck
+  = Accounted Double           -- ^ the parse comes to exactly the units the page declares
+  | Short Double Double        -- ^ parsed, declared: the parse misses part of what the page declares
+  | Unstated Double            -- ^ parsed, with no declared total to check it against
+  deriving (Eq, Show)
+
+checkUnits :: Maybe Double -> Double -> UnitCheck
+checkUnits Nothing parsed = Unstated parsed
+checkUnits (Just d) parsed
+  | d == parsed = Accounted parsed
+  | otherwise = Short parsed d
+
+-- | Why a parse must not be planned from, when it must not. The page's own unit total is the only
+-- check there is on a parse, so a parse it does not vouch for is recorded and flagged rather than
+-- served: a programme whose figures do not add up is listed unreadable, never quietly half-read.
+unreadableReason :: UnitCheck -> Maybe String
+unreadableReason (Accounted _) = Nothing
+unreadableReason (Short parsed d) =
+  Just ("the parse accounts for " ++ showUnits parsed ++ " of the " ++ showUnits d ++ " units the page declares")
+unreadableReason (Unstated _) = Just "the page declares no unit total, so the parse cannot be checked"
+
 -- | Does the parse account for the units the page declares? Recorded in the JSON and printed.
 unitCheck :: Maybe Double -> Double -> Int -> String
-unitCheck declared parsed blank = case declared of
-  Nothing -> "parsed units " ++ showUnits parsed ++ "; page declares no total" ++ blankNote
-  Just d
-    | d == parsed -> "parsed units " ++ showUnits parsed ++ " = declared " ++ showUnits d ++ blankNote
-    | otherwise -> "MISMATCH: parsed units " ++ showUnits parsed ++ " /= declared " ++ showUnits d ++ blankNote
+unitCheck declared parsed blank = case checkUnits declared parsed of
+  Unstated p -> "parsed units " ++ showUnits p ++ "; page declares no total" ++ blankNote
+  Accounted p -> "parsed units " ++ showUnits p ++ " = declared " ++ showUnits p ++ blankNote
+  Short p d -> "MISMATCH: parsed units " ++ showUnits p ++ " /= declared " ++ showUnits d ++ blankNote
   where
     blankNote = if blank == 0 then "" else " (" ++ show blank ++ " slot(s) with no printed unit figure)"
 
@@ -192,9 +228,47 @@ pageTitle page = case [t | TagOpen "title" _ : TagText t : _ <- tailsOf (parsePa
   t : _ -> let name = trimTail (takeWhile (/= '<') (clean t)) in if null name then Nothing else Just name
   [] -> Nothing
   where
-    tailsOf [] = []
-    tailsOf xs@(_ : rest) = xs : tailsOf rest
     trimTail = reverse . dropWhile (== ' ') . reverse
+
+-- | The award codes a program page declares, as ("AA", "Associate in Arts Degree") pairs, from the
+-- "Award Type(s)" list it prints. A page states the block twice (navigation, then body); the first
+-- run of @CODE = NAME@ lines after any occurrence is the block. A transfer-degree page prints no
+-- such block at all, and yields none.
+awardTypes :: [String] -> [(String, String)]
+awardTypes ls = case [run | (l, rest) <- zip ls (drop 1 (iterate (drop 1) ls)), l == "Award Type(s)"
+                          , let run = takeWhile (/= Nothing) (map pair rest), not (null run) ] of
+  r : _ -> [p | Just p <- r]
+  [] -> []
+  where
+    pair l = case break (== '=') l of
+      (code, '=' : name)
+        | let c = trim code, not (null c), length c <= 4, all (\ch -> isUpper ch || ch == '-') c
+        , let n = trim name, not (null n) -> Just (c, n)
+      _ -> Nothing
+    trim = dropWhile isSpace . reverse . dropWhile isSpace . reverse
+
+-- | The kind of award a program is, as the catalog says it: the suffix its title carries
+-- (@", AA-T"@, @", AS-T"@) when it has one, else the first code of its "Award Type(s)" block, else
+-- @"?"@. A code, not a major: this is the word a client filters the list by.
+awardKind :: String -> [String] -> String
+awardKind title ls = case suffix of
+  Just s -> s
+  Nothing -> case awardTypes ls of
+    (c, _) : _ -> c
+    [] -> "?"
+  where
+    suffix = case reverse (splitOn ", " title) of
+      last' : _ : _ | isAward last' -> Just last'
+      _ -> Nothing
+    isAward w = not (null w) && length w <= 5 && all (\c -> isUpper c || c == '-') w
+    splitOn sep s = case breakOn sep s of
+      (a, Nothing) -> [a]
+      (a, Just r) -> a : splitOn sep r
+    breakOn sep s
+      | sep `isPrefixOf` s = ("", Just (drop (length sep) s))
+      | otherwise = case s of
+          [] -> ("", Nothing)
+          c : rest -> let (a, r) = breakOn sep rest in (c : a, r)
 
 -- | What a program page comes to, with nothing fetched and nothing written: the JSON
 -- data/programs/<slug>.json holds, the slots in it, and whether the parse accounts for the units
@@ -203,6 +277,7 @@ data Program = Program
   { pgDocument :: Value
   , pgSlots :: [Slot]
   , pgCheck :: String
+  , pgUnits :: UnitCheck
   }
 
 -- | A program page as the file that records it. Pure: 'ingestCatalog' fetches the page and writes
@@ -217,15 +292,39 @@ programDocumentNamed slug title source fetched ls = do
   (sl, parsed, blank) <- parseCatalog ls
   if null sl then Left "no course list found" else Right ()
   let check = unitCheck (declaredTotal ls) parsed blank
+      name = titleOr slug title
   pure Program
     { pgDocument = object
-        [ "program" .= slug, "title" .= fromMaybe (defaultTitle slug) title, "source" .= source
-        , "fetched" .= formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00" fetched
-        , "declared_units" .= declaredUnits ls, "parsed_units" .= parsed, "unit_check" .= check
-        , "slots" .= sl ]
+        (identity slug name ls source fetched ++
+          [ "readable" .= True
+          , "declared_units" .= declaredUnits ls, "parsed_units" .= parsed, "unit_check" .= check
+          , "slots" .= sl ])
     , pgSlots = sl
     , pgCheck = check
+    , pgUnits = checkUnits (declaredTotal ls) parsed
     }
+
+-- | The file for a program the parser cannot read yet: the same identity the readable ones carry,
+-- whatever slots the parse did yield, and the reason it is not to be planned from. Listed, never
+-- silently dropped.
+unreadableDocument :: String -> Maybe String -> String -> UTCTime -> [String] -> [Slot] -> String -> Value
+unreadableDocument slug title source fetched ls sl reason = object
+  (identity slug (titleOr slug title) ls source fetched ++
+    [ "readable" .= False, "reason" .= reason
+    , "declared_units" .= declaredUnits ls, "slots" .= sl ])
+
+-- | The fields every program file carries, readable or not.
+identity :: String -> String -> [String] -> String -> UTCTime -> [Pair]
+identity slug name ls source fetched =
+  [ "program" .= slug, "title" .= name
+  , "award" .= awardKind name ls, "awards" .= map fst (awardTypes ls)
+  , "source" .= source, "fetched" .= stamp fetched ]
+
+stamp :: UTCTime -> String
+stamp = formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00"
+
+titleOr :: String -> Maybe String -> String
+titleOr slug = fromMaybe (defaultTitle slug)
   where
     defaultTitle = unwords . words . map (\c -> if c == '-' then ' ' else c)
 
@@ -244,17 +343,17 @@ ingestCatalog slug out override = do
             ++ concatMap (\s -> slId s ++ "x" ++ show (slCount s) ++ "(" ++ show (length (slCodes s)) ++ ") ") sl)
   putStrLn ("wrote " ++ out)
 
--- | (slug, title) for every program linked from the catalog index page, by slug. Pure: give it the
--- page's HTML. The first anchor for a slug wins; anchors with no text are dropped.
-catalogIndex :: String -> [(String, String)]
-catalogIndex page = sort (reverse uniq)
+-- | (slug, title) for every program linked anywhere on a page, by slug. Pure: give it the page's
+-- HTML. The first anchor for a slug wins; anchors with no text are dropped.
+programAnchors :: String -> [(String, String)]
+programAnchors page = anchorsIn (parsePage page)
+
+anchorsIn :: [Tag String] -> [(String, String)]
+anchorsIn tags = sort (reverse uniq)
   where
-    tags = parsePage page
     anchors = [ (slug, textOf (elementTags "a" ts))
               | ts@(TagOpen "a" attrs : _) <- tailsOf tags, Just href <- [lookup "href" attrs], Just slug <- [slugOf href] ]
     uniq = foldr (\(s, t) acc -> if null t || any ((== s) . fst) acc then acc else (s, t) : acc) [] (reverse anchors)
-    tailsOf [] = []
-    tailsOf xs@(_ : rest) = xs : tailsOf rest
     slugOf href =
       let path = fromMaybe href (stripPrefix "https://catalog.foothill.edu" href)
       in case stripPrefix "/degrees-certificates/" path of
@@ -263,6 +362,22 @@ catalogIndex page = sort (reverse uniq)
              _ -> Nothing
            Nothing -> Nothing
 
+tailsOf :: [a] -> [[a]]
+tailsOf [] = []
+tailsOf xs@(_ : rest) = xs : tailsOf rest
+
+-- | The programs the catalog index lists: the links inside its A-Z sitemap, which is the part of
+-- the page that enumerates programs. The same page also links the by-type landing pages (one per
+-- award kind) from its prose, and those are not programs; scoping to the sitemap leaves them out
+-- without naming any of them. A page with no sitemap block -- a hand-built fragment, a saved
+-- excerpt -- is read whole, as 'programAnchors' reads it.
+catalogIndex :: String -> [(String, String)]
+catalogIndex page = case [elementTags "div" ts | ts@(t : _) <- tailsOf tags, isTagOpenName "div" t, hasClass "az_sitemap" t] of
+  block : _ -> anchorsIn block
+  [] -> anchorsIn tags
+  where
+    tags = parsePage page
+
 -- | How the index is printed: slug<TAB>title, one line per program.
 programLines :: [(String, String)] -> [String]
 programLines = map (\(s, t) -> s ++ "\t" ++ t)
@@ -270,5 +385,83 @@ programLines = map (\(s, t) -> s ++ "\t" ++ t)
 -- | slug<TAB>title for every program linked from the catalog index.
 listPrograms :: Maybe String -> IO ()
 listPrograms override = do
-  page <- fetchText (fromMaybe "https://catalog.foothill.edu/degrees-certificates/" override)
+  page <- fetchText (fromMaybe indexUrl override)
   mapM_ putStrLn (programLines (catalogIndex page))
+
+-- | Where a refresh reads from. @--from DIR@ replays a refresh from saved pages: the index is
+-- @DIR\/index.html@ and each program is @DIR\/\<slug\>.html@, so the whole ingest can be re-run with
+-- no network. Any other @--from@ is the index page alone, with the program pages still fetched
+-- live; no @--from@ at all is the live catalog throughout.
+data Source = Saved FilePath | Live (Maybe String)
+
+sourceOf :: Maybe String -> IO Source
+sourceOf Nothing = pure (Live Nothing)
+sourceOf (Just src) = do
+  dir <- doesDirectoryExist src
+  pure (if dir then Saved src else Live (Just src))
+
+indexSource :: Source -> String
+indexSource (Saved dir) = dir ++ "/index.html"
+indexSource (Live override) = fromMaybe indexUrl override
+
+programSource :: Source -> String -> String
+programSource (Saved dir) slug = dir ++ "/" ++ slug ++ ".html"
+programSource (Live _) slug = pageUrl slug
+
+-- | Refresh every program the catalog index lists. Each one gets a file under
+-- @DATA_DIR\/programs\/@ whether or not the parser can read its page: a page that will not parse is
+-- recorded with @readable: false@ and the reason, so a program can go missing from the catalog but
+-- never from this directory. @DATA_DIR\/catalog-index.json@ records the index itself -- its source,
+-- when it was read, how many programs it listed, and the list -- so a later run can be checked
+-- against it.
+ingestIndex :: FilePath -> Maybe String -> IO ()
+ingestIndex dataDir from = do
+  src <- sourceOf from
+  page <- fetchText (indexSource src)
+  now <- getCurrentTime
+  let entries = catalogIndex page
+  putStrLn (indexSource src ++ ": " ++ show (length entries) ++ " programs listed")
+  rows <- mapM (refreshOne src dataDir now) entries
+  let readable = length [() | (_, True, _) <- rows]
+      out = dataDir ++ "/catalog-index.json"
+  createDirectoryIfMissing True (takeDirectory out)
+  BL.writeFile out (encode (object
+    [ "source" .= indexSource src, "fetched" .= stamp now
+    , "programs_listed" .= length entries
+    , "readable" .= readable, "unreadable" .= (length entries - readable)
+    , "programs" .= [ object [ "program" .= slug, "title" .= title
+                             , "readable" .= ok, "reason" .= reason ]
+                    | (slug, ok, reason) <- rows
+                    , title <- [fromMaybe slug (lookup slug entries)] ] ]))
+  putStrLn ("wrote " ++ out ++ ": " ++ show readable ++ " readable, "
+            ++ show (length entries - readable) ++ " flagged unreadable")
+
+-- | One program of a refresh: fetch its page, write its file either way, and say which it was.
+refreshOne :: Source -> FilePath -> UTCTime -> (String, String) -> IO (String, Bool, String)
+refreshOne src dataDir now (slug, title) = do
+  let from = programSource src slug
+      out = dataDir ++ "/programs/" ++ slug ++ ".json"
+  got <- try (fetchText from)
+  case got of
+    Left e -> write out (unreadableDocument slug (Just title) from now [] [] (fetchReason e)) >> bad (fetchReason e)
+    Right page -> do
+      let ls = pageLines page
+          name = Just (fromMaybe title (pageTitle page))
+      case programDocumentNamed slug name from now ls of
+        Left reason -> write out (unreadableDocument slug name from now ls [] reason) >> bad reason
+        Right pg -> case unreadableReason (pgUnits pg) of
+          Just reason -> write out (unreadableDocument slug name from now ls (pgSlots pg) reason) >> bad reason
+          Nothing -> do
+            write out (pgDocument pg)
+            putStrLn (slug ++ ": " ++ show (length (pgSlots pg)) ++ " slots; " ++ pgCheck pg)
+            pure (slug, True, "")
+  where
+    bad reason = putStrLn (slug ++ ": UNREADABLE: " ++ reason) >> pure (slug, False, reason)
+    write path v = do
+      createDirectoryIfMissing True (takeDirectory path)
+      BL.writeFile path (encode v)
+      pause
+    pause = case src of
+      Saved _ -> pure ()
+      Live _ -> threadDelay 250000   -- a quarter second between fetches: this is someone's web site
+    fetchReason e = "page could not be fetched: " ++ unwords (words (take 160 (show (e :: SomeException))))

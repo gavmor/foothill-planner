@@ -31,6 +31,9 @@ executable ingest
   import:           shared
   hs-source-dirs:   app
   main-is:          Ingest.hs
+  -- the threaded runtime: http-client arms its response timeout with registerDelay, which the
+  -- single-threaded runtime refuses, so a slow page would fail the fetch rather than time out
+  ghc-options:      -threaded
   build-depends:    tabulate
 
 test-suite spec

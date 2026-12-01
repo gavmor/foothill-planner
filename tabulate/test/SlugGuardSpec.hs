@@ -2,20 +2,20 @@
 -- | A programme is data. No module may name one.
 --
 -- The guard derives its vocabulary from @DATA\/programs\/*.json@ -- the file names, the @program@ id
--- each file records and the @title@ it prints -- and fails if any of those words occurs anywhere
+-- each file records and the @title@ it prints -- and fails if any of those /phrases/ occurs anywhere
 -- under a source root, comments included. Nothing in this module is a major's name: add a programme
 -- file and the guard widens on its own; delete one and it narrows.
 --
 -- Scope is @src@ and @app@ of this package, plus the same two directories of the MCP repository when
 -- it is checked out beside this one (or at @PLANNER_MCP@). Test code is deliberately out of scope: a
 -- test may name a programme, because a test is where a programme's own behaviour is pinned.
-module SlugGuardSpec (slugGuardTests, scanForSlugs, Violation (..), slugTokens, hasWord) where
+module SlugGuardSpec (slugGuardTests, scanForSlugs, Violation (..), slugTokens, hasWord, names) where
 
 import Control.Exception (bracket_)
 import Control.Monad (filterM, forM)
 import Data.Aeson (FromJSON (..), eitherDecodeFileStrict, withObject, (.:?))
-import Data.Char (isAlphaNum, toLower)
-import Data.List (isSuffixOf, nub, sort)
+import Data.Char (isAlphaNum, isSpace, toLower)
+import Data.List (isInfixOf, isSuffixOf, nub, sort)
 import System.Directory
   ( createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory
   , listDirectory, removeDirectoryRecursive )
@@ -59,15 +59,23 @@ genericWords =
 shortest :: Int
 shortest = 4
 
--- | The words a programme is named by: the whole slug, the whole id, and every word of the slug, the
--- id and the title that is long enough and is not degree vocabulary.
+-- | The phrases a programme is named by: its slug, the @program@ id its file records, the title it
+-- prints, and that title without its award suffix (@\"X Y, AA-T\"@ -> @\"x y\"@, which is how a
+-- display name is usually written).
+--
+-- Whole phrases, not their separate words. Against the whole catalog -- a hundred-odd programmes,
+-- many with multi-word titles -- a word-level vocabulary is simply English: @\"language\"@,
+-- @\"credit\"@, @\"work\"@, @\"level\"@, @\"development\"@ are all words of some programme's title,
+-- and forbidding them would forbid writing ordinary prose. The claim the guard can keep making
+-- honestly is the one that matters: no module names a programme by its slug, its id or its title.
 slugTokens :: String -> Maybe String -> Maybe String -> [String]
-slugTokens slug ident title = nub (phrases ++ filter keep (concatMap wordsOf phrases'))
+slugTokens slug ident title = nub (filter keep (map low (slug : named)))
   where
     low = map toLower
-    phrases = low slug : [low i | Just i <- [ident], low i /= low slug]
-    phrases' = phrases ++ [low t | Just t <- [title]]
-    wordsOf = words . map (\c -> if isAlphaNum c then c else ' ')
+    named = [i | Just i <- [ident]] ++ concat [[t, beforeLastComma t] | Just t <- [title]]
+    beforeLastComma t = case break (== ',') (reverse t) of
+      (_, _ : rest) -> reverse (dropWhile isSpace rest)
+      _ -> t
     keep w = length w >= shortest && w `notElem` genericWords
 
 -- | Every programme's vocabulary, from the data directory. The reserved audit slug is excluded: it
@@ -77,8 +85,8 @@ forbiddenWords dataDir = do
   let dir = programsDir dataDir
   there <- doesDirectoryExist dir
   if not there then pure [] else do
-    names <- listDirectory dir
-    let slugs = sort [take (length n - 5) n | n <- names, ".json" `isSuffixOf` n, n /= auditSlug ++ ".json"]
+    files <- listDirectory dir
+    let slugs = sort [take (length n - 5) n | n <- files, ".json" `isSuffixOf` n, n /= auditSlug ++ ".json"]
     tokens <- forM slugs $ \s -> do
       r <- eitherDecodeFileStrict (dir ++ "/" ++ s ++ ".json")
       let (ident, title) = case r of
@@ -100,15 +108,31 @@ hasWord needle haystack = go True haystack
         let here = atStart && needle == take n s && not (any wordChar (take 1 (drop n s)))
         in here || go (not (wordChar c)) rest
 
+-- | Does a source line name this programme?
+--
+-- A name with a separator in it -- a hyphenated slug, a multi-word title -- is specific enough to be
+-- evidence wherever it occurs, a comment included. A one-word name is not: every one-word programme
+-- in the catalog is also an ordinary English word (@history@, @english@, @physics@), and source is
+-- entitled to use the word. So a one-word name counts only where source uses it as a /value/: a
+-- string literal that is exactly that name, which is how a hardcoded programme is always written --
+-- @s == \"x\"@, @(\"x\", \"X Degree\")@, @pgSlug = \"x\"@.
+names :: String -> String -> Bool
+names needle line
+  | separated needle = hasWord needle low
+  | otherwise = ('"' : needle ++ "\"") `isInfixOf` low
+  where
+    low = map toLower line
+    separated = any (\c -> c == '-' || c == ' ')
+
 -- | Source files under a root: everything, because a programme named in a comment, a cabal file or a
 -- shell script is still a programme named in source. Build output and dot-directories are skipped.
 sourceFiles :: FilePath -> IO [FilePath]
 sourceFiles root = do
   isDir <- doesDirectoryExist root
   if not isDir then pure [] else do
-    names <- listDirectory root
+    entries <- listDirectory root
     let keep n = take 1 n /= "." && n /= "dist-newstyle"
-    paths <- forM (sort (filter keep names)) $ \n -> do
+    paths <- forM (sort (filter keep entries)) $ \n -> do
       let p = root ++ "/" ++ n
       d <- doesDirectoryExist p
       if d then sourceFiles p else pure [p]
@@ -125,7 +149,7 @@ scanForSlugs wordsForbidden roots = do
       pure [ Violation f i w l
            | (i, l) <- zip [1 ..] (lines src)
            , w <- wordsForbidden
-           , hasWord w (map toLower l) ]
+           , names w l ]
 
 -- | The MCP repository, when it is checked out where this one can see it.
 mcpRoots :: IO [FilePath]
@@ -148,10 +172,11 @@ mcp :: [FilePath]
 mcp = unsafePerformIO mcpRoots
 {-# NOINLINE mcp #-}
 
--- | One real programme word, to prove the guard fires on it. Whichever one the data directory
+-- | One real programme name, to prove the guard fires on it: a separated one, so the injected-source
+-- tests exercise the case that holds in a comment as well as in code. Whichever the data directory
 -- happens to yield first: the test names no major either.
 sampleWord :: String
-sampleWord = case forbidden of
+sampleWord = case [w | w <- forbidden, any (\c -> c == '-' || c == ' ') w] of
   w : _ -> w
   [] -> ""
 
@@ -222,13 +247,26 @@ slugGuardTests = testGroup "no programme is named in source"
       assertBool "a hyphenated slug is one needle" (hasWord "a-b-c" "the a-b-c programme")
       assertBool "not inside a longer identifier" (not (hasWord "plan" "planner"))
       assertBool "underscore is a word character" (not (hasWord "s" "c_s 1a"))
-  , testCase "the vocabulary skips degree words and short words" $ do
-      assertEqual "slug, slug words and title words" ["x-y-ast", "studio", "arts"]
-        (slugTokens "x-y-ast" (Just "x-y-ast") (Just "Studio Arts for Transfer AA"))
-      assertBool "\"arts\" is not degree vocabulary and stays forbidden"
-        ("arts" `elem` slugTokens "studio-arts" Nothing Nothing)
+  , testCase "a separated name is evidence anywhere; a one-word name only as a literal value" $ do
+      assertBool "a hyphenated slug in a comment" (names "a-b-ast" "-- the a-b-ast case")
+      assertBool "a multi-word title in a comment" (names "a b degree" "-- the A B Degree lane")
+      assertBool "a one-word name as its own string literal"
+        (names "basketry" "  pick s = s == \"basketry\"")
+      assertBool "and in a pair of them" (names "basketry" "  [(\"basketry\", \"Basketry\")]")
+      assertBool "but not as ordinary prose" (not (names "basketry" "-- read the basketry record"))
+      assertBool "nor as an identifier" (not (names "basketry" "basketry :: Transcript -> [Slice]"))
+      assertBool "nor inside a longer string"
+        (not (names "basketry" "  capture \"AREA 1 - BASKETRY COMMUNICATION\""))
+  , testCase "the vocabulary is whole names, and skips degree words and short ones" $ do
+      assertEqual "slug, id, title, and the title without its award suffix"
+        ["x-y-ast", "studio arts for transfer, aa", "studio arts for transfer"]
+        (slugTokens "x-y-ast" (Just "x-y-ast") (Just "Studio Arts for Transfer, AA"))
+      assertBool "a one-word title is a name in its own right"
+        ("basketry" `elem` slugTokens "basketry" Nothing (Just "Basketry"))
+      assertBool "a word of a multi-word title is not, because it is just English"
+        ("arts" `notElem` slugTokens "x-y-ast" Nothing (Just "Studio Arts"))
       assertBool "\"only\" is ordinary English and is dropped"
-        ("only" `notElem` slugTokens "undeclared-x-only" Nothing Nothing)
-      assertBool "a three-letter award suffix is dropped"
-        ("ast" `notElem` slugTokens "x-y-ast" Nothing Nothing)
+        ("only" `notElem` slugTokens "only" Nothing Nothing)
+      assertBool "a three-letter award suffix is too short to be evidence"
+        ("ast" `notElem` slugTokens "ast" Nothing Nothing)
   ]

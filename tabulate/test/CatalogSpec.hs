@@ -3,13 +3,17 @@ module CatalogSpec (catalogTests) where
 
 import Data.Aeson (encode, object, (.=))
 import Data.Time (UTCTime (..), fromGregorian, secondsToDiffTime)
+import System.Directory (doesFileExist)
 import Test.Tasty (TestTree, testGroup, withResource)
-import Test.Tasty.HUnit (assertEqual, assertFailure, testCase)
+import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
 import Ingest.Catalog
-  ( Program (..), catalogIndex, declaredTotal, declaredUnits, pageLines, parseCatalog
-  , programDocument, programLines )
+  ( Program (..), UnitCheck (..), awardKind, awardTypes, catalogIndex, checkUnits, declaredTotal
+  , declaredUnits, pageLines, parseCatalog, programAnchors, programDocument, programLines
+  , unreadableDocument, unreadableReason )
+import Programs (programsDir)
 import Requirements (Slot (..))
+import TestPaths (testData)
 
 -- Catalog pages saved from catalog.foothill.edu (public course catalog, no student data).
 fixture :: FilePath -> IO [String]
@@ -100,14 +104,18 @@ catalogTests = testGroup "catalog degree pages"
             assertEqual "json"
               (encode (object
                 [ "program" .= ("engineering" :: String), "title" .= ("engineering" :: String)
+                , "award" .= ("AS" :: String), "awards" .= (["AS"] :: [String])
                 , "source" .= engineeringUrl
-                , "fetched" .= fetchedText, "declared_units" .= ("Major 73" :: String)
+                , "fetched" .= fetchedText, "readable" .= True
+                , "declared_units" .= ("Major 73" :: String)
                 , "parsed_units" .= (73 :: Double), "unit_check" .= pgCheck pg
                 , "slots" .= pgSlots pg ]))
               (encode (pgDocument pg))
         , testCase "the unit check says the parse accounts for the declared total" $ do
             (pg, _) <- res
             assertEqual "check" "parsed units 73 = declared 73" (pgCheck pg)
+            assertEqual "structured" (Accounted 73) (pgUnits pg)
+            assertEqual "readable" Nothing (unreadableReason (pgUnits pg))
         ]
   , testGroup "a program page that does not parse"
       [ testCase "no course table at all is an error, not an empty program" $
@@ -117,28 +125,53 @@ catalogTests = testGroup "catalog degree pages"
           assertEqual "error" (Left "no course list found")
             (fmap pgCheck (programDocument "nope" engineeringUrl fetchedAt ["Course List", "Total Units"]))
       ]
+  , testGroup "a parse the page's own unit total does not vouch for"
+      [ testCase "short of the declared total: the programme is unreadable, and the reason says by how much" $
+          assertEqual "reason"
+            (Just "the parse accounts for 22 of the 35 units the page declares")
+            (unreadableReason (checkUnits (Just 35) 22))
+      , testCase "no declared total at all: unreadable, because there is nothing to check the parse against" $
+          assertEqual "reason"
+            (Just "the page declares no unit total, so the parse cannot be checked")
+            (unreadableReason (checkUnits Nothing 288))
+      , testCase "the totals agreeing is the only readable case" $
+          assertEqual "reason" Nothing (unreadableReason (checkUnits (Just 29) 29))
+      , testCase "an unreadable programme's file still records what it is and why it is flagged" $
+          assertEqual "json"
+            (encode (object
+              [ "program" .= ("nope" :: String), "title" .= ("Nope, AA-T" :: String)
+              , "award" .= ("AA-T" :: String), "awards" .= ([] :: [String])
+              , "source" .= engineeringUrl, "fetched" .= fetchedText
+              , "readable" .= False, "reason" .= ("no course list found" :: String)
+              , "declared_units" .= ("?" :: String), "slots" .= ([] :: [Slot]) ]))
+            (encode (unreadableDocument "nope" (Just "Nope, AA-T") engineeringUrl fetchedAt
+                      ["Course List", "Total Units"] [] "no course list found"))
+      ]
+  , testGroup "what kind of award a page offers"
+      [ testCase "the \"Award Type(s)\" block, as code and name" $
+          assertEqual "pairs" [("AA", "Associate in Arts Degree"), ("CA", "Certificate of Achievement")]
+            (awardTypes ["Award Type(s)", "Award Type(s)", "AA = Associate in Arts Degree", "CA = Certificate of Achievement", "Units Required"])
+      , testCase "a page with no such block declares no award types" $
+          assertEqual "pairs" [] (awardTypes ["Program Description", "Units Required", "Major: 29"])
+      , testCase "a title's own suffix wins, which is how a transfer degree says what it is" $
+          assertEqual "kind" "AS-T" (awardKind "Something, AS-T" ["Award Type(s)", "AA = Associate in Arts Degree"])
+      , testCase "with no suffix the first award code on the page is the kind" $
+          assertEqual "kind" "AA" (awardKind "Something" ["Award Type(s)", "AA = Associate in Arts Degree"])
+      , testCase "a page that says neither says so" $
+          assertEqual "kind" "?" (awardKind "Something" ["Program Description"])
+      ]
   , withResource (readFile "test/fixtures/catalog/index.html") (const (pure ())) $ \page ->
-      testGroup "the index page, as (slug, title) pairs"
-        [ testCase "every program on the trimmed page, sorted by slug, with the by-type links the page also offers" $ do
+      testGroup "the saved catalog index page"
+        [ testCase "lists 122 programmes: the count the fixture declares, and what a refresh must come to" $ do
             html <- page
-            assertEqual "pairs"
-              [ ("aa", "Associate in Arts (AA) Degrees")
-              , ("accounting", "Accounting")
-              , ("anthropology", "Anthropology")
-              , ("anthropology-aat", "Anthropology, AA-T")
-              , ("apprenticeship-sheet-metal", "Apprenticeship - Sheet Metal")
-              , ("art-history-aat", "Art History, AA-T")
-              , ("artificial-intelligence", "Artificial Intelligence")
-              , ("as", "Associate in Science (AS) Degrees")
-              , ("by-type", "Degrees & Certificates by Type")
-              , ("child-adolescent-development-aat", "Child and Adolescent Development, AA-T")
-              , ("computer-science", "Computer Science")
-              , ("computer-science-ast", "Computer Science, AS-T")
-              , ("cte", "Career Technical Education (CTE) Degrees & Certificates")
-              , ("engineering", "Engineering")
-              , ("english", "English")
-              , ("environmental-horticulture-design", "Environmental Horticulture and Design") ]
-              (catalogIndex html)
+            assertEqual "programmes on the index" 122 (length (catalogIndex html))
+        , testCase "the by-type landing pages the same page links in its prose are not programmes" $ do
+            html <- page
+            let slugs = map fst (catalogIndex html)
+                anchored = map fst (programAnchors html)
+            assertBool "the whole page links more than the sitemap lists" (length anchored > length slugs)
+            assertEqual "every programme is still one of the page's own links" []
+              [s | s <- slugs, s `notElem` anchored]
         , testCase "nothing that is not a program page: no PDF, no requirements page, no site navigation" $ do
             html <- page
             let slugs = map fst (catalogIndex html)
@@ -147,14 +180,21 @@ catalogTests = testGroup "catalog degree pages"
         , testCase "printed as slug<TAB>title, which is what `ingest catalog --list` writes" $ do
             html <- page
             let ls = programLines (catalogIndex html)
-            assertEqual "lines" 16 (length ls)
-            assertEqual "first" "aa\tAssociate in Arts (AA) Degrees" (head ls)
-            assertEqual "last" "environmental-horticulture-design\tEnvironmental Horticulture and Design" (last ls)
+            assertEqual "lines" 122 (length ls)
+            assertEqual "a line is the slug, a tab, and the title" 1
+              (length (filter (== '\t') (head ls)))
+        , testCase "every programme it lists has a file under data/programs, readable or flagged" $ do
+            html <- page
+            missing <- sequence
+              [ do there <- doesFileExist (programsDir testData ++ "/" ++ s ++ ".json")
+                   pure [s | not there]
+              | (s, _) <- catalogIndex html ]
+            assertEqual "programmes on the index with no file" [] (concat missing)
         ]
-  , testGroup "which links on an index page count"
+  , testGroup "which links on a page count as programmes"
       [ testCase "a slug linked more than once keeps the first anchor's title; an anchor with no text is dropped" $
           assertEqual "pairs" [("art", "Art"), ("engineering", "Engineering")]
-            (catalogIndex (concat
+            (programAnchors (concat
               [ "<ul>"
               , "<li><a href=\"/degrees-certificates/engineering/\">Engineering</a></li>"
               , "<li><a href=\"/degrees-certificates/art/\"></a></li>"
@@ -163,9 +203,20 @@ catalogTests = testGroup "catalog degree pages"
               , "</ul>" ]))
       , testCase "an absolute catalog URL is the same link as the path" $
           assertEqual "pairs" [("engineering", "Engineering")]
-            (catalogIndex "<a href=\"https://catalog.foothill.edu/degrees-certificates/engineering/\">Engineering</a>")
+            (programAnchors "<a href=\"https://catalog.foothill.edu/degrees-certificates/engineering/\">Engineering</a>")
       , testCase "a page with no program links on it yields nothing" $
-          assertEqual "pairs" [] (catalogIndex "<html><body><a href=\"/about-us/\">About Us</a></body></html>")
+          assertEqual "pairs" [] (programAnchors "<html><body><a href=\"/about-us/\">About Us</a></body></html>")
+      , testCase "where a page has an A-Z sitemap, only what the sitemap lists is a programme" $
+          assertEqual "pairs" [("engineering", "Engineering")]
+            (catalogIndex (concat
+              [ "<p><a href=\"/degrees-certificates/by-type/\">Degrees &amp; Certificates by Type</a></p>"
+              , "<div class=\"az_sitemap\"><div class=\"azMenu\">menu</div>"
+              , "<ul><li><a href=\"/degrees-certificates/engineering/\">Engineering</a></li></ul>"
+              , "</div>"
+              , "<p><a href=\"/degrees-certificates/cte/\">Career Technical Education</a></p>" ]))
+      , testCase "a page with no sitemap is read whole, so a hand-saved excerpt still lists its programmes" $
+          assertEqual "pairs" [("engineering", "Engineering")]
+            (catalogIndex "<a href=\"/degrees-certificates/engineering/\">Engineering</a>")
       ]
   ]
   where
