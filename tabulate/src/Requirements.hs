@@ -23,7 +23,7 @@ import Toml.Schema (FromValue (..), Result (..), optKey, parseTableFromValue, re
 data Slot = Slot
   { slId        :: String
   , slLabel     :: String
-  , slGroup     :: String     -- writing | math | theatre | ge | growth
+  , slGroup     :: String     -- writing | math | major | ge | growth
   , slCount     :: Int
   , slDistinct  :: Bool       -- count>1 must come from different subjects
   , slCodes     :: [String]

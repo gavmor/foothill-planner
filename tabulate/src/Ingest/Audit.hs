@@ -215,7 +215,7 @@ dropToList raw = unwords (go (words raw))
       c : _ -> isDigit c
       [] -> False
 
--- | "Intro to Theatre/Dramatic Lit" -> "major-intro-to-theatre-dramatic-lit".
+-- | @"Intro to Design/Graphic Comm"@ -> @"major-intro-to-design-graphic-comm"@.
 slugify :: String -> String
 slugify = ("major-" ++) . trimDash . squash . map keep . map toLower
   where
