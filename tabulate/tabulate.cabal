@@ -38,7 +38,7 @@ test-suite spec
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Spec.hs
-  other-modules:    PlannerSpec, IngestSpec, ConfigSpec, TesSpec, SankeySpec, SankeySvgSpec, SankeyPlanSpec, SankeyJsonSpec, RouteSpec, BriefSpec, BriefSvgSpec, RiverSpec, RoadPageSpec, CapacitySpec, TestPaths, PatSpec
+  other-modules:    PlannerSpec, IngestSpec, ConfigSpec, TesSpec, SankeySpec, SankeySvgSpec, SankeyPlanSpec, SankeyJsonSpec, RouteSpec, BriefSpec, BriefSvgSpec, RiverSpec, RoadPageSpec, CapacitySpec, TestPaths, PatSpec, CatalogSpec, AuditFormatSpec
   -- tests may use head and tail: a crash there is a failing test
   ghc-options:      -Wno-x-partial
   build-depends:    base, directory, tabulate, tasty, tasty-hunit, vector

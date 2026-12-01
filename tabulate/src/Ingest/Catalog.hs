@@ -2,13 +2,21 @@
 -- | Turn a Foothill catalog degree page into requirement slots.
 --
 -- Source: https://catalog.foothill.edu/degrees-certificates/<slug>/
--- One slot per required course (an "or" line adds an alternative to the slot above); a
--- "Select N units|courses from the following" block becomes one slot holding every listed code, with
--- count = N courses (units are converted at 5 units per class, rounded up). Best effort: the page's
--- declared unit total is recorded so the parse can be eyeballed against it.
+-- One slot per required course (an "or" line adds an alternative to the slot above); a choice block
+-- ("Select N units from the following:", "And complete one course from List B:") becomes one slot
+-- holding every listed code. The block's class count comes from the units the page prints in its own
+-- Units column, converted at 5 units per class rounded up, and falls back to the figure in the prose
+-- when the column is blank.
+--
+-- Those same Units-column figures are summed per slot into 'parseCatalog'\'s second result, so the
+-- parse can be checked against the unit total the page declares ('declaredUnits', 'declaredTotal')
+-- instead of only eyeballed against it.
 module Ingest.Catalog
   ( parseProgram
+  , parseCatalog
+  , pageLines
   , declaredUnits
+  , declaredTotal
   , isCode
   , ingestCatalog
   , listPrograms
@@ -18,7 +26,7 @@ import Data.Aeson (object, (.=), encode)
 import qualified Data.ByteString.Lazy as BL
 import Data.Char (isAlpha, isDigit, isLower, isUpper, toLower)
 import Data.List (isPrefixOf, nub, sort, stripPrefix)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Time (defaultTimeLocale, formatTime, getCurrentTime)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath (takeDirectory)
@@ -53,19 +61,35 @@ isUnitsLine s = case words (map (\c -> if c == '-' then ' ' else c) s) of
   ws@(_ : _) -> length ws <= 2 && all (\w -> not (null w) && all (\c -> isDigit c || c == '.') w && any isDigit w) ws
   [] -> False
 
--- | "Select 15 units from the following:" -> (15, True); "Select two courses ..." -> (2, False).
+-- | "Select 15 units from the following:" -> (15, True); "Select two courses ..." -> (2, False);
+-- "And complete one course from List B:" -> (1, False).
 selectLine :: String -> Maybe (Int, Bool)
-selectLine l = case words (map toLower l) of
-  ("select" : "at" : "least" : n : u : _) -> build n u
-  ("select" : n : u : _) -> build n u
+selectLine l = case dropWhile conjunction (words (map toLower l)) of
+  (v : "at" : "least" : n : u : _) | verb v -> build n u
+  (v : n : u : _) | verb v -> build n u
   _ -> Nothing
   where
+    conjunction w = w `elem` ["and", "also", "then"]
+    verb w = w `elem` ["select", "complete", "choose", "take"]
     build n u = do
       k <- number n
       let perUnit = "unit" `isPrefixOf` u
       if perUnit || "course" `isPrefixOf` u || "class" `isPrefixOf` u then Just (k, perUnit) else Nothing
     number n | all isDigit n && not (null n) = Just (read n)
-             | otherwise = lookup n [("one", 1), ("two", 2), ("three", 3), ("four", 4)]
+             | otherwise = lookup n (zip ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"] [1 ..])
+
+-- | A Units-column entry standing on its own line: "5", "4.5", "1-3" (the lower bound, as the
+-- schedule reads it). Nothing for anything that is not such a line.
+unitsValue :: String -> Maybe Double
+unitsValue l
+  | not (isUnitsLine l) = Nothing
+  | otherwise = case reads (takeWhile (/= '-') (unwords (words l))) of
+      [(u, rest)] | all (`elem` (". " :: String)) rest -> Just u
+      _ -> Nothing
+
+-- | Units -> classes, at the 5-units-per-class the catalog's own blocks assume.
+classesFor :: Double -> Int
+classesFor u = max 1 (ceiling (u / 5))
 
 isUpperLine :: String -> Bool
 isUpperLine s = let cased = filter (\c -> isUpper c || isLower c) s in not (null cased) && all isUpper cased
@@ -77,13 +101,24 @@ courseBlock ls =
       heads = [i | (i, l) <- zip [0 :: Int ..] upto, l == "Course List"]
   in if null heads then Left "no 'Course List' table on the page" else Right (drop (last heads + 1) upto)
 
-data Acc = Acc { slots :: [Slot], choice :: Bool, nSelect :: Int }
+data Acc = Acc
+  { slots :: [Slot]
+  , choice :: Bool
+  , nSelect :: Int
+  , acUnits :: Double   -- Units-column figures, summed over the slots parsed so far
+  , acBlank :: Int      -- slots the page printed no unit figure next to
+  }
 
 -- | Parse the page text into slots (group "major").
 parseProgram :: [String] -> Either String [Slot]
-parseProgram ls = do
+parseProgram ls = (\(s, _, _) -> s) <$> parseCatalog ls
+
+-- | Slots, the units the page prints for them, and how many slots it prints no units for.
+parseCatalog :: [String] -> Either String ([Slot], Double, Int)
+parseCatalog ls = do
   block <- courseBlock ls
-  pure (map normalize (reverse (slots (walk (Acc [] False 0) Nothing block))))
+  let a = walk (Acc [] False 0 0 0) Nothing block
+  pure (map normalize (reverse (slots a)), acUnits a, acBlank a)
   where
     normalize s = s { slCodes = sort (nub (slCodes s)) }
 
@@ -93,16 +128,26 @@ walk a _ [] = a
 walk a prev (l : rest)
   | Just (n, perUnit) <- selectLine l =
       let k = nSelect a + 1
-          s = Slot ("select-" ++ show k) l "major" (if perUnit then (n + 4) `div` 5 else n) False [] Nothing
-      in walk a { slots = s : slots a, choice = True, nSelect = k } (Just l) rest
+          printed = case rest of
+            nx : _ -> unitsValue nx          -- the page's own Units column, when it fills it in
+            [] -> Nothing
+          count = case printed of
+            Just u -> classesFor u
+            Nothing -> if perUnit then classesFor (fromIntegral n) else n
+          s = Slot ("select-" ++ show k) l "major" count False [] Nothing
+          a' = charge printed a { slots = s : slots a, choice = True, nSelect = k }
+      in walk a' (Just l) rest
   | isCode l =
       let a' | choice a, (s : ss) <- slots a = a { slots = s { slCodes = slCodes s ++ [l] } : ss }
              | prev == Just "or", (s : ss) <- slots a = a { slots = s { slCodes = slCodes s ++ [l] } : ss }
-             | otherwise = a { slots = Slot (filter (/= ' ') (map toLower l)) ("Required: " ++ l) "major" 1 False [l] Nothing : slots a }
+             | otherwise = charge (listToMaybe (mapMaybe unitsValue (takeWhile skippable rest)))
+                             a { slots = Slot (filter (/= ' ') (map toLower l)) ("Required: " ++ l) "major" 1 False [l] Nothing : slots a }
       in walk a' (Just l) (dropWhile skippable rest)
   | otherwise = walk a (Just l) rest
   where
     skippable x = not (isCode x) && x /= "or" && selectLine x == Nothing && (isUpperLine x || isUnitsLine x || "(" `isPrefixOf` x)
+    charge (Just u) acc = acc { acUnits = acUnits acc + u }
+    charge Nothing acc = acc { acBlank = acBlank acc + 1 }
 
 -- | The unit total the page declares ("Major 73"), or "?".
 declaredUnits :: [String] -> String
@@ -114,21 +159,43 @@ declaredUnits ls = case mapMaybe match ls of
       (k, r) : _ -> let ds = takeWhile isDigit (dropWhile (== ' ') r) in if null ds then Nothing else Just (k ++ " " ++ ds)
       [] -> Nothing
 
+-- | The numeric part of 'declaredUnits', when the page states one.
+declaredTotal :: [String] -> Maybe Double
+declaredTotal ls = case words (declaredUnits ls) of
+  [_, n] | all isDigit n, not (null n) -> Just (fromInteger (read n))
+  _ -> Nothing
+
+-- | "29" rather than "29.0"; halves are kept.
+showUnits :: Double -> String
+showUnits u = if u == fromInteger (round u) then show (round u :: Integer) else show u
+
+-- | Does the parse account for the units the page declares? Recorded in the JSON and printed.
+unitCheck :: Maybe Double -> Double -> Int -> String
+unitCheck declared parsed blank = case declared of
+  Nothing -> "parsed units " ++ showUnits parsed ++ "; page declares no total" ++ blankNote
+  Just d
+    | d == parsed -> "parsed units " ++ showUnits parsed ++ " = declared " ++ showUnits d ++ blankNote
+    | otherwise -> "MISMATCH: parsed units " ++ showUnits parsed ++ " /= declared " ++ showUnits d ++ blankNote
+  where
+    blankNote = if blank == 0 then "" else " (" ++ show blank ++ " slot(s) with no printed unit figure)"
+
 -- | Fetch (or read) a program page and write data/programs/<slug>.json.
 ingestCatalog :: String -> FilePath -> Maybe String -> IO ()
 ingestCatalog slug out override = do
   let url = fromMaybe (pageUrl slug) override
   page <- fetchText url
   let ls = pageLines page
-  sl <- either (\e -> fail (url ++ ": " ++ e)) pure (parseProgram ls)
+  (sl, parsed, blank) <- either (\e -> fail (url ++ ": " ++ e)) pure (parseCatalog ls)
   if null sl then fail (url ++ ": no course list found") else pure ()
   now <- getCurrentTime
   createDirectoryIfMissing True (takeDirectory out)
+  let check = unitCheck (declaredTotal ls) parsed blank
   BL.writeFile out (encode (object
     [ "program" .= slug, "source" .= url
     , "fetched" .= formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00" now
-    , "declared_units" .= declaredUnits ls, "slots" .= sl ]))
-  putStrLn (slug ++ ": declared units: " ++ declaredUnits ls ++ "; " ++ show (length sl) ++ " slots; "
+    , "declared_units" .= declaredUnits ls, "parsed_units" .= parsed, "unit_check" .= check
+    , "slots" .= sl ]))
+  putStrLn (slug ++ ": declared units: " ++ declaredUnits ls ++ "; " ++ check ++ "; " ++ show (length sl) ++ " slots; "
             ++ concatMap (\s -> slId s ++ "x" ++ show (slCount s) ++ "(" ++ show (length (slCodes s)) ++ ") ") sl)
   putStrLn ("wrote " ++ out)
 
