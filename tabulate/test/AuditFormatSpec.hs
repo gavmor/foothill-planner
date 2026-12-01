@@ -115,11 +115,15 @@ auditFormatTests = testGroup "Degree Works audit formats (fictional audits)"
           ss <- slots mediaWeb
           rs <- rules
           assertEqual "Area 1C is met, so no rule matched it" ["1C"] (unmatchedRules rs ss)
-      , testCase "no course history is recovered: one cell per line, no field separators" $ do
+      , testCase "the course history is recovered too: one cell per line, and no field separators" $ do
           text <- fixture mediaWeb
           let (rows, printed) = parseRows text
-          assertEqual "rows" 0 (length rows)
-          assertEqual "section totals" [] printed
+              (bad, _) = reconcile rows printed text
+          assertEqual "rows" 6 (length rows)
+          assertEqual "sections" [("Area 1C", 1), ("Electives", 5)]
+            [(s, length [r | r <- rows, rwSection r == s]) | s <- ["Area 1C", "Electives"]]
+          assertEqual "the section totals the copy prints" [("Electives", (18, 5))] printed
+          assertEqual "discrepancies" [] bad
       ]
   ]
   where
