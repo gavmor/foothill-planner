@@ -217,6 +217,22 @@ Degree Works dashboard, so treat the exact line breaks as illustrative. What it
 pins is the absence of a fixed-width gutter and of any line where a label and its
 status sit together.
 
+## What asserts all this
+
+`tabulate/test/InvariantSpec.hs` discovers every directory here that holds a
+`fixture.json`, and every `data/programs/*.json`, and plans each one. It asserts
+only what must hold of *any* correct plan — picks are open sections of courses
+that term offers, prerequisites are held strictly earlier, per-term units are the
+picks' own and inside the cap the record states, no two classes in a term collide
+(with online-asynchronous and TBA sections handled as their own cases and
+reported in the rendered plan), fills are legal, and the slots this file declares
+unfillable are reported open. It never names a major: the slugs, titles, caps and
+edges all come out of these files.
+
+`tabulate/test/SlugGuardSpec.hs` is the other half: it derives a vocabulary from
+`data/programs/*.json` (file names, `program` ids, `title` words) and fails if any
+of it appears under `tabulate/src` or `tabulate/app` — comments included.
+
 ## Regenerating
 
 ```

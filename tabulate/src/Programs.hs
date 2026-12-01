@@ -41,8 +41,9 @@ newtype ProgramHead = ProgramHead (Maybe String)
 instance FromJSON ProgramHead where
   parseJSON = withObject "program" $ \o -> ProgramHead <$> o .:? "title"
 
--- | "film-television-electronic-media-ast" -> "Film Television Electronic Media AST": the fallback
--- when a program file predates the @title@ field.
+-- | A slug's hyphen-separated words, capitalised, with a word of three letters or fewer taken for an
+-- acronym: @\"a-b-cde-fgh\"@ -> @\"A B CDE Fgh\"@. The fallback when a program file predates the
+-- @title@ field. The example is deliberately not a real programme: no major is named in this module.
 prettySlug :: String -> String
 prettySlug = unwords . map word . words . map (\c -> if isAlphaNum c then c else ' ')
   where

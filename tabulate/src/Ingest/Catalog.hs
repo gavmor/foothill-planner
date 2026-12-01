@@ -185,8 +185,8 @@ unitCheck declared parsed blank = case declared of
   where
     blankNote = if blank == 0 then "" else " (" ++ show blank ++ " slot(s) with no printed unit figure)"
 
--- | The page's own name for the programme: @\<title\>Engineering &lt; Foothill College\</title\>@ ->
--- "Engineering". The display name of a programme is the page's business, not this module's.
+-- | The page's own name for the programme: @\<title\>NAME &lt; Foothill College\</title\>@ -> @\"NAME\"@.
+-- The display name of a programme is the page's business, not this module's, so no major is named here.
 pageTitle :: String -> Maybe String
 pageTitle page = case [t | TagOpen "title" _ : TagText t : _ <- tailsOf (parsePage page)] of
   t : _ -> let name = trimTail (takeWhile (/= '<') (clean t)) in if null name then Nothing else Just name
