@@ -1,0 +1,373 @@
+{
+  "courses_that_must_appear": {
+    "comm5": "COMM 5"
+  },
+  "derived_from": [
+    "data/programs/film-television-electronic-media-ast.json (the major's slots and counts)",
+    "the Cal-GETC slots in requirements.json (what the audit still lists as needed)",
+    "data/schedule-*.json (which of a slot's courses are offered, their units and prerequisites)",
+    "Capacity.estimateCapacity over foothill.pesc.xml (the per-term unit cap)"
+  ],
+  "edge_cases": [
+    "audit-web.txt is the shape a Degree Works worksheet arrives in when a student selects it in a browser and pastes it: every heading printed twice, one field per line, a tab-separated column header with no table under it, and no geometry at all",
+    "both ways a status line repeats its heading: glued straight back on with no separator, and repeated alone on the following line",
+    "all three status phrases, including the in-progress one, whose modal is 'should'",
+    "an in-progress requirement: BIOL 14 carries grade IP and its units are parenthesised, which is the only other signal that it is in progress",
+    "a sub-block heading with a colon and no space after it, and another containing ' or ' - which is also what separates the alternatives of a Still needed list",
+    "an area heading printed with no space in front of its hyphen, next to five printed with one",
+    "Still needed lists with sticky departments, a two-digit two-letter short form (MATH F01AH) and trailing-period codes sitting mid-line in front of ' or '",
+    "in-progress work is not held, so MDIA 11 leaves the List C slot open and BIOL 14 leaves Area 5 Biological Sciences open"
+  ],
+  "fixture": "noor-velasco-webpaste",
+  "held": [
+    "COMM C1000",
+    "ENGL C1000",
+    "ETHN 3",
+    "MDIA 1",
+    "MDIA 2A",
+    "PHIL 4"
+  ],
+  "not_derived_from": "the planner's current output; nothing here was read back off a run",
+  "notes": [
+    "The audit this fixture models was never printed to PDF, so audit-layout.txt is the same record rendered the old way, for comparison; audit-web.txt is the one that matters.",
+    "MDIA 52 is offered in no snapshot, so the mdia52 slot stays open after every quarter in the horizon, as in the other media fixtures.",
+    "Spring 2025 is entirely in progress: it attempts 9 units and earns none, so Capacity.wentWell rejects it and the cap comes from the two 13-unit quarters."
+  ],
+  "prerequisite_order_required": [
+    {
+      "after": "ENGL C1001",
+      "before": "ENGL C1000"
+    }
+  ],
+  "program": "film-television-electronic-media-ast",
+  "program_file": "data/programs/film-television-electronic-media-ast.json",
+  "slots_already_satisfied": {
+    "1A": [
+      "ENGL C1000"
+    ],
+    "3-arts": [
+      "MDIA 1"
+    ],
+    "3-hum": [
+      "PHIL 4"
+    ],
+    "6": [
+      "ETHN 3"
+    ],
+    "mdia1": [
+      "MDIA 1"
+    ],
+    "select-2": [
+      "MDIA 2A"
+    ]
+  },
+  "slots_open": [
+    {
+      "codes": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "writing",
+      "id": "1B",
+      "label": "Area 1B: Critical Thinking-English Composition",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ]
+    },
+    {
+      "codes": [
+        "C S 18",
+        "MATH 1A",
+        "MATH 1AH",
+        "MATH 48C",
+        "PSYC 7",
+        "STAT C1000"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "math",
+      "id": "2",
+      "label": "Area 2: Math Concepts & Quantitative Reasoning",
+      "never_offered_in_horizon": [
+        "C S 18"
+      ],
+      "offered_in_horizon": [
+        "MATH 1A",
+        "MATH 1AH",
+        "MATH 48C",
+        "PSYC 7",
+        "STAT C1000"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 2A",
+        "ECON 1A",
+        "POLS C1000",
+        "PSYC C1000",
+        "SOC 1"
+      ],
+      "count": 2,
+      "distinct_subjects": true,
+      "group": "ge",
+      "id": "4",
+      "label": "Area 4: Social & Behavioral Sciences (2 disciplines)",
+      "never_offered_in_horizon": [
+        "ECON 1A"
+      ],
+      "offered_in_horizon": [
+        "ANTH 2A",
+        "POLS C1000",
+        "PSYC C1000",
+        "SOC 1"
+      ]
+    },
+    {
+      "codes": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-phys",
+      "label": "Area 5: Physical Sciences",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 1",
+        "BIOL 1A",
+        "BIOL 10",
+        "BIOL 14"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-bio",
+      "label": "Area 5: Biological Sciences",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ANTH 1",
+        "BIOL 10",
+        "BIOL 14",
+        "BIOL 1A"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-lab",
+      "label": "Area 5: Science Laboratory",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ]
+    },
+    {
+      "codes": [
+        "COMM 5"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "comm5",
+      "label": "Required: COMM 5",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "COMM 5"
+      ]
+    },
+    {
+      "codes": [
+        "MDIA 52"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "mdia52",
+      "label": "Required: MDIA 52",
+      "never_offered_in_horizon": [
+        "MDIA 52"
+      ],
+      "offered_in_horizon": []
+    },
+    {
+      "codes": [
+        "MDIA 20",
+        "MDIA 81B"
+      ],
+      "count": 2,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-1",
+      "label": "Complete one course from each area of List A:",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "MDIA 20",
+        "MDIA 81B"
+      ]
+    },
+    {
+      "codes": [
+        "HUMN 11",
+        "HUMN 11H",
+        "HUMN 12",
+        "HUMN 12H",
+        "HUMN 13",
+        "MDIA 11",
+        "MDIA 11H",
+        "MDIA 12",
+        "MDIA 12H",
+        "MDIA 13",
+        "MDIA 2B",
+        "MDIA 2C",
+        "MDIA 30",
+        "MDIA 31",
+        "MDIA 5",
+        "MDIA 8A",
+        "MDIA 8B"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-3",
+      "label": "And complete one course from List C:",
+      "never_offered_in_horizon": [
+        "HUMN 11",
+        "HUMN 11H",
+        "HUMN 12",
+        "HUMN 12H",
+        "HUMN 13",
+        "MDIA 8B"
+      ],
+      "offered_in_horizon": [
+        "MDIA 11",
+        "MDIA 11H",
+        "MDIA 12",
+        "MDIA 12H",
+        "MDIA 13",
+        "MDIA 2B",
+        "MDIA 2C",
+        "MDIA 30",
+        "MDIA 31",
+        "MDIA 5",
+        "MDIA 8A"
+      ]
+    }
+  ],
+  "slots_unfillable_in_horizon": [
+    "mdia52"
+  ],
+  "units": {
+    "cap_basis": "heaviest quarter that went well: Fall 2024, Winter 2025",
+    "cap_per_term": 13.0,
+    "degree_units": 90,
+    "earned": 26.0,
+    "min_terms_by_units": 5,
+    "remaining": 64.0
+  },
+  "witness_plan": {
+    "slots_still_open_after": [
+      "mdia52"
+    ],
+    "terms": [
+      {
+        "courses": [
+          {
+            "code": "ENGL C1001",
+            "units": 5.0
+          },
+          {
+            "code": "CHEM 1A",
+            "units": 5.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2027",
+        "units": 10.0
+      },
+      {
+        "courses": [
+          {
+            "code": "STAT C1000",
+            "units": 5.0
+          },
+          {
+            "code": "MDIA 81B",
+            "units": 4.0
+          },
+          {
+            "code": "MDIA 20",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027S.json",
+        "term": "Spring 2027",
+        "units": 13.0
+      },
+      {
+        "courses": [
+          {
+            "code": "BIOL 10",
+            "units": 5.0
+          },
+          {
+            "code": "ANTH 2A",
+            "units": 4.0
+          },
+          {
+            "code": "MDIA 2B",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2025F.json",
+        "term": "Fall 2027",
+        "units": 13.0
+      },
+      {
+        "courses": [
+          {
+            "code": "COMM 5",
+            "units": 5.0
+          },
+          {
+            "code": "PSYC C1000",
+            "units": 5.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2028",
+        "units": 10.0
+      }
+    ],
+    "total_planned_units": 46.0,
+    "what_it_is": "one assignment of courses to quarters that satisfies every rule above: each course offered that quarter, no quarter over the cap, every prerequisite held or taken strictly earlier. The planner may choose a different assignment; the invariants above are what must hold."
+  }
+}

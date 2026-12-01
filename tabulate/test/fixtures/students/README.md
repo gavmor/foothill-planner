@@ -1,14 +1,15 @@
 # Fictional student fixtures
 
-Six invented students, each with a Degree Works audit in both shapes the planner
-has to cope with, a PESC transcript, the audit-derived configuration the planner
-reads, and an expected plan derived from the program's rules.
+Eight invented students, each with a Degree Works audit in both shapes the
+planner has to cope with, a PESC transcript, the audit-derived configuration the
+planner reads, and an expected plan derived from the program's rules.
 
 **Every file in this tree is fictional.** The names, student ids, grades, dates
 and audit dates are invented; no real student record, and nothing identifying a
-real person, appears anywhere. The course codes, titles, units and prerequisites
-are Foothill's own public catalog and schedule data, which is what makes the
-fixtures useful.
+real person, appears anywhere. Most course codes, titles, units and
+prerequisites are Foothill's own public catalog and schedule data, which is what
+makes the fixtures useful; the handful of titles the two web-paste students
+needed are invented outright and say so in `generate.py`.
 
 These exist so the planner can be tested across majors without private data, and
 so "adding a major needs no Haskell change" has something to be true *of*.
@@ -19,13 +20,18 @@ A fixture is **any directory under `tabulate/test/fixtures/students/` that
 contains a `fixture.json`**. Adding a student needs no test code change: drop in
 a directory with the eight files below and the suite picks it up.
 
+Discovery cannot tell a fixture that was never written from one that was
+deleted, so `InvariantSpec.registeredFixtures` also calls the roll by name and
+records which shape each student's `audit-web.txt` is in. Adding a student means
+adding a line there too, and the suite says so if you forget.
+
 ```
 tabulate/test/fixtures/students/
   generate.py                  <- regenerates everything here (not part of the build)
   <slug>/
     fixture.json               <- manifest: student, program, edge cases, parser baseline
     audit-layout.txt           <- Degree Works audit, `pdftotext -layout` shape
-    audit-web.txt              <- the same audit, copied out of the web worksheet
+    audit-web.txt              <- the same audit as the web worksheet gives it up
     requirements.json          <- the slots the audit still lists as needed
     preferences.toml           <- planning weights; no max_units_per_term
     ucsc-assumptions.toml      <- UCSC equivalencies to assume (often `assumptions = []`)
@@ -52,6 +58,8 @@ as it is.
 | `jules-nakamura-undeclared` | `undeclared-ge-only` | Undeclared: **no major slots at all**, and the lowest unit cap (10) |
 | `priya-raman-inprogress` | `engineering` | In-progress work plus UCSC transfer credit and equivalency assumptions |
 | `terrence-ngo-nearly-done` | `film-television-electronic-media-ast` | Nearly complete: one slot left, requirements met before the 90 units are |
+| `noor-velasco-webpaste` | `film-television-electronic-media-ast` | The **web paste** in full: every quirk of the browser-copied worksheet |
+| `wren-castellanos-truncated` | `film-television-electronic-media-ast` | The same paste **cut off partway through a course record**, with no major block |
 
 Each `fixture.json` lists that student's edge cases in full; the table is a
 summary. The ones worth knowing before writing a test:
@@ -122,6 +130,81 @@ confirm, which must still count as held. `requirements.json` here has an **empty
 slot list**, because the audit prints no Cal-GETC block as still needed; loading
 it must not fail.
 
+**`noor-velasco-webpaste`** — 26 units earned, cap 13. The planning side is
+ordinary; the point of this student is `audit-web.txt`, which is in the **paste
+shape** described below and carries every one of its quirks at once. Spring 2025
+is entirely in progress (`MDIA 11` and `BIOL 14` both `IP`), which puts a
+parenthesised-units record in the file and leaves the List C slot and Area 5
+Biological Sciences open, because in-progress work is not held.
+
+**`wren-castellanos-truncated`** — 24 units earned, cap 14. The same paste shape,
+**cut off partway through a course record**: the grade line survives, the units
+and term lines do not, nothing closes the block, there is no trailing newline and
+there is no major block at all. The audit therefore shows General Education only
+while the fixture's programme still contributes six major slots — what a paste
+does not say is not evidence that a requirement is gone. A parser must emit the
+half-record as a partial rather than drop it or refuse the document.
+
+## The two shapes of `audit-web.txt`
+
+`InvariantSpec.registeredFixtures` records which one each student is in.
+
+**`cells`** (the first six students) is a tidy one-cell-per-line export: the
+printed worksheet's words with the page geometry removed. It was written before
+anyone had looked at a real browser paste, and what it pins is the absence of a
+fixed-width gutter and of any line where a label and its status sit together.
+
+**`paste`** (`noor-velasco-webpaste`, `wren-castellanos-truncated`) is what the
+Degree Works web worksheet actually yields when a student selects it in a browser
+and pastes it into a chat box. It is a different document, and every difference
+has cost the parser a bug:
+
+- a bracketed preamble on line 0, then the fixed
+  `All Courses must be completed with a Grade of 'C' or better`;
+- **every requirement heading printed twice** — either glued onto the end of its
+  own status line with no separator at all
+  (`Arts Not completeArts`), or repeated alone on the next line;
+- three exact status phrases: `Not complete`, `Requirement is complete`, and
+  `When the in-progress classes are completed this requirement should be
+  complete` (the modal is *should*, not *will*);
+- ALL-CAPS area headings with **inconsistent hyphen spacing** (`AREA 5 - …`
+  beside `AREA 6- …`), and Title-case sub-block headings, one with a colon and no
+  space after it (`Critical Thinking:Composition`) and one containing ` or `
+  (`Laboratory Activity or Field Study`), which is also what separates the
+  alternatives of a course list — the only way to tell them apart is whether the
+  line holds a course code;
+- `Still needed:` alone on its line, one blank line, then exactly one payload;
+- alternation lists with **sticky departments**, where a bare code inherits the
+  last department printed (`ANTH F001. or BIOL F001A or F010. or F014.`), in all
+  three code shapes: `F` plus three digits and a letter, `F` plus three digits
+  and the `.` that stands for "no letter suffix", and the two-digit two-letter
+  short form (`MATH F01AH`). That `.` is a sentinel, never punctuation: it sits
+  mid-line in front of ` or ` and must not be read as the end of a sentence;
+- the tab-separated header `Course⇥Title⇥Grade⇥Units⇥Term⇥Repeated`, which
+  survives the copy while the table under it does not — **no tab-separated data
+  row ever follows one**;
+- course records flattened to **one field per line** — code, title, grade, units,
+  term, with a blank line between each — and units in parentheses exactly when
+  the grade is `IP`;
+- a term line of `<YYYY> <Season> <Institution>`: three tokens, the third the
+  campus rather than a term-type word, so nothing may match on "Quarter";
+- `Unmet conditions for this set of requirements:` in both its wordings, the
+  credits range (`60-90 credits are required. You currently have …`) and the
+  units form, plus the GPA sentence with its semicolon and no full stop;
+- long runs of blank lines where the page had a collapsed table.
+
+Both files are generated, and `generate.py` refuses to write one that has lost a
+quirk: `classify_paste` runs the same four-phase recognition the parser needs
+(context-free line kinds, then the positional slots of a course record, then the
+heading repeat, then a catch-all) and `paste_problems` fails the run if a single
+line goes unaccounted for.
+
+**Nothing in either file was copied from a real audit.** The shape comes from a
+written description of one; the student, the figures and the titles the generator
+adds are invented. Unlike the other audit files these two carry no explanatory
+header, because the preamble has to be line 0 for the fixture to be worth
+anything — the notice lives here and in each `fixture.json` instead.
+
 ## Programs added as data
 
 Two program files are new, and both are hand-authored rather than ingested from
@@ -185,12 +268,36 @@ the refactor has something to move rather than a surprise to discover:
   Area 1, so the block prints `COMPLETE`, and both `requirementSlots` and
   `reconcile`'s Area 1 GPA check are anchored on an `INCOMPLETE` Area 1 header.
   Everything else in that audit still reconciles.
-- `audit-web.txt`: `requirementSlots` never starts (no block header and status
-  share a line) and `parseRows` recovers nothing (one cell per line, so there are
-  no two-space field separators). This is foothill-planner issue #2, and these
-  six files are what a fix has to read.
+- `audit-web.txt`: in the `cells` shape, `requirementSlots` never starts (no
+  block header and status share a line) and `parseRows` recovers nothing (one
+  cell per line, so there are no two-space field separators). In the `paste`
+  shape it refuses for the same reasons and more. This is foothill-planner issue
+  #2, and these files are what a fix has to read.
 
 Treat every "refused" above as a limitation of the parser, not of a fixture.
+
+### The handoff to the parser work
+
+A fixture that *claims* the parser cannot read it is worth nothing; the claim
+has to be executable, or it rots the moment the parser improves. So each paste
+fixture carries a `web_paste` block in its `fixture.json`, derived by the
+generator from the paste it just wrote:
+
+- `parser_reads_it` — false today. While it is false,
+  `InvariantSpec.parserBaselineTests` asserts that `Ingest.Audit.requirementSlots`
+  really does return `Left` on this file and that `parseRows` recovers no rows.
+  **That is the sense in which these fixtures fail against today's parser**, and
+  it is checked on every run rather than asserted in prose.
+- everything else — line count, requirement blocks, heading repeats, tab
+  headers, the course records field by field, the alternation lists and the
+  cross-references — is what a parser that *could* read the file would have to
+  find.
+
+The change that teaches `tabulate/src/Ingest/Audit.hs` the paste shape sets
+`parser_reads_it` to `true` in both fixtures, and the same tests then hold the
+parser to every figure in the block. Nothing else needs editing to make the
+handoff: the two sides meet at
+`tabulate/test/fixtures/students/*/fixture.json`.
 
 ## Conventions the audits follow
 
@@ -211,11 +318,10 @@ deliberate simplifications. Any new fixture must follow them or
 3. **`Units required: 90` and `Units required: 12`.** `reconcile` matches both
    literally, so the degree block and the AREA 1 block keep those figures.
 
-`audit-web.txt` is the same audit with the page geometry removed: same wording,
-one cell per line. It models the web shape rather than being captured from a live
-Degree Works dashboard, so treat the exact line breaks as illustrative. What it
-pins is the absence of a fixed-width gutter and of any line where a label and its
-status sit together.
+The conventions above describe `audit-layout.txt`. For `audit-web.txt` see
+"The two shapes of `audit-web.txt`" above: the `cells` shape is the same audit
+with the page geometry removed, and the `paste` shape is a different document
+with its own rules.
 
 ## What asserts all this
 
@@ -228,6 +334,11 @@ picks' own and inside the cap the record states, no two classes in a term collid
 reported in the rendered plan), fills are legal, and the slots this file declares
 unfillable are reported open. It never names a major: the slugs, titles, caps and
 edges all come out of these files.
+
+It also calls the roll (`registeredFixtures`: every fixture on disk is
+registered, every registered fixture is on disk, and each one's `audit-web.txt`
+is in the shape it was registered under), checks that shape line by line, and
+records what `Ingest.Audit` does with a paste today.
 
 `tabulate/test/SlugGuardSpec.hs` is the other half: it derives a vocabulary from
 `data/programs/*.json` (file names, `program` ids, `title` words) and fails if any

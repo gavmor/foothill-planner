@@ -23,6 +23,7 @@ grades and dates are invented.
 
 import json
 import os
+import re
 import sys
 from fractions import Fraction
 
@@ -214,6 +215,17 @@ PASSING = ["A", "A-", "B+", "B", "B-", "C+", "C"]
 
 # How a course code is printed in a Degree Works audit: "MATH 48C" -> "MATH F048C",
 # "ENGL C1000" -> "ENGL C1000", "ANTH 1" -> "ANTH F001.".
+#
+# The part after `F` is always four characters, which is what makes the three
+# shapes a Foothill audit prints exhaustive:
+#
+#   three digits and a letter   MATH 48C  -> MATH F048C
+#   three digits and `.`        ANTH 1    -> ANTH F001.
+#   two digits and two letters  MATH 1AH  -> MATH F01AH
+#
+# The trailing `.` is a sentinel for "this code has no letter suffix", never
+# punctuation: it sits mid-line in front of " or " all through a Still needed
+# list, so nothing may treat it as the end of a sentence.
 def audit_code(code):
     parts = code.split()
     subject, number = " ".join(parts[:-1]), parts[-1]
@@ -225,8 +237,12 @@ def audit_code(code):
     while rest and rest[0].isdigit():
         digits += rest[0]
         rest = rest[1:]
-    padded = digits.rjust(3, "0")
-    return "%s F%s%s" % (subject, padded, rest if rest else ".")
+    if not rest:
+        rest = "."
+    width = 4 - len(rest)
+    if width < 1 or len(digits) > width:
+        raise SystemExit("no Degree Works form for %r" % code)
+    return "%s F%s%s" % (subject, digits.rjust(width, "0"), rest)
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +285,11 @@ TITLES = {
     "MDIA 20": "DIGITAL VIDEO PRODUCTION",
     "MDIA 52": "SCREENWRITING FOR NARRATIVE MEDIA",
     "MDIA 81B": "MEDIA FIELD PRODUCTION",
+    # Invented titles, for courses only the web-paste fixtures put on a record.
+    # Nothing here was taken from any real audit.
+    "MDIA 2B": "SCREEN GENRES AND AUDIENCES",
+    "MDIA 11": "SOUND DESIGN FOR SCREEN MEDIA",
+    "BIOL 14": "LIFE IN THE COASTAL ZONE",
     "PHIL 4": "INTRODUCTION TO ETHICS",
     "PHYS 4A": "GENERAL PHYSICS: MECHANICS",
     "PSYC C1000": "GENERAL PSYCHOLOGY",
@@ -365,7 +386,8 @@ def capacity(terms):
 class Fixture(object):
     def __init__(self, slug, last, first, sid, degree, major_title, program,
                  program_kind, terms, ucsc_terms, assumptions, open_ge,
-                 satisfied, witness, edge_cases, notes, theatre_slots=None):
+                 satisfied, witness, edge_cases, notes, theatre_slots=None,
+                 web_shape="cells", paste_truncate_after=None):
         self.slug = slug
         self.last = last
         self.first = first
@@ -383,6 +405,8 @@ class Fixture(object):
         self.edge_cases = edge_cases
         self.notes = notes
         self.theatre_slots = theatre_slots or []
+        self.web_shape = web_shape                      # "cells" | "paste"
+        self.paste_truncate_after = paste_truncate_after
 
     # -- derived figures -------------------------------------------------
 
@@ -856,6 +880,506 @@ def web_audit(fx):
 
 
 # ---------------------------------------------------------------------------
+# Web-paste rendering: the shape the text actually arrives in when a student
+# selects the Degree Works *web* worksheet in a browser and pastes it into a
+# chat box.  This is a different animal from `web_audit` above, which models a
+# tidy one-cell-per-line export; the browser paste keeps the worksheet's words
+# and loses every scrap of its structure.  Reproduced here, quirk for quirk:
+#
+#   * a bracketed preamble on line 0, then the fixed "Grade of 'C'" sentence;
+#   * every requirement heading printed TWICE -- either glued to the end of its
+#     own status line with no separator at all, or repeated alone on the next
+#     line;
+#   * three exact status phrases, the in-progress one using "should", not
+#     "will";
+#   * ALL-CAPS area headings with inconsistent hyphen spacing (" - " and "- ");
+#   * Title-case sub-block headings, one with a colon and no space after it and
+#     one containing " or " (which collides with the " or " of an alternation
+#     list -- the only way to tell them apart is whether the line holds a code);
+#   * "Still needed:" alone on its line, one blank, then exactly one payload;
+#   * alternation lists with sticky departments, where a bare code inherits the
+#     last department seen, and codes in all three shapes including the
+#     two-letter short form (F01AH) and the trailing-period sentinel, which
+#     appears mid-line in front of " or " and must never be read as a full stop;
+#   * the tab-separated column header, which survives the copy while the table
+#     body does not: no tab-separated data row ever follows it;
+#   * course records flattened to one field per line -- code, title, grade,
+#     units, term -- with a blank line between each, and parenthesised units
+#     exactly when the grade is IP;
+#   * a term line of "<YYYY> <Season> <Institution>", three tokens, where the
+#     third is the campus and not a term-type word;
+#   * "Unmet conditions" blocks in both the credits-range and the units form,
+#     and the GPA sentence with its semicolon and no full stop;
+#   * long runs of blank lines where the page had a collapsed table;
+#   * and, for a truncated fixture, an end partway through a course record with
+#     no trailing newline and no major block at all.
+#
+# Everything printed is computed from the same course model as the transcript,
+# so the figures are true of the fixture.  Nothing here was copied from any real
+# audit: the shape comes from a written description, the content is invented.
+
+PASTE_OPEN = "Not complete"
+PASTE_DONE = "Requirement is complete"
+PASTE_IP = "When the in-progress classes are completed this requirement should be complete"
+PASTE_STATUSES = [PASTE_IP, PASTE_DONE, PASTE_OPEN]
+
+TAB_HEADER = "Course\tTitle\tGrade\tUnits\tTerm\tRepeated"
+
+PASTE_PREAMBLE = "[Guide] All Courses must be completed with a Grade of 'C' or better"
+
+# The Title-case sub-block heading each Cal-GETC slot prints in the web paste.
+# "Critical Thinking:Composition" has no space after its colon and
+# "Laboratory Activity or Field Study" contains " or " but no course code:
+# both are quirks a heading test has to survive.
+PASTE_SUBBLOCK = {
+    "1A": "English Composition",
+    "1B": "Critical Thinking:Composition",
+    "2": "Quantitative Reasoning",
+    "3-arts": "Arts",
+    "3-hum": "Humanities",
+    "4": "Two courses from two disciplines",
+    "5-phys": "Physical Sciences",
+    "5-bio": "Biological Sciences",
+    "5-lab": "Laboratory Activity or Field Study",
+    "6": "Ethnic Studies",
+}
+
+# The one area heading printed with no space in front of its hyphen.
+PASTE_TIGHT_HYPHEN = "AREA 6 - ETHNIC STUDIES"
+
+
+def paste_area_heading(header):
+    return header.replace(" - ", "- ") if header == PASTE_TIGHT_HYPHEN else header
+
+
+def paste_listing(count, codes):
+    """An alternation list as the paste prints it, with sticky departments.
+
+    The first alternative always carries its department; a following code in the
+    same department is printed bare and inherits it.
+    """
+    parts, last = [], None
+    for code in codes:
+        printed = audit_code(code)
+        dept, number = printed.split(" ", 1)
+        if dept == last:
+            parts.append(number)
+        else:
+            parts.append(printed)
+            last = dept
+    return "%d %s in %s" % (count, "Class" if count == 1 else "Classes", " or ".join(parts))
+
+
+def paste_glued(L, heading, status):
+    """Heading, status, then the heading again with no separator whatsoever."""
+    L.append("%s %s%s" % (heading, status, heading))
+
+
+def paste_split(L, heading, status):
+    """Heading and status, then the heading alone on the very next line."""
+    L.append("%s %s" % (heading, status))
+    L.append(heading)
+
+
+def paste_record(L, term, course):
+    """A course record: nine lines, one field per line, blanks between."""
+    season, year = term.name.split()
+    ip = course.grade == "IP"
+    printed_units = units_str(course.units)
+    L.extend([
+        audit_code(course.code), "",
+        title(course.code), "",
+        course.grade, "",
+        "(%s)" % printed_units if ip else printed_units, "",
+        "%s %s Foothill" % (year, season),
+    ])
+
+
+def paste_audit(fx):
+    held_rows = {c.code: (t, c) for t in fx.terms for c in t.courses}
+    open_counts = dict(fx.open_ge)
+    ip_home = fx.notes.get("paste_in_progress", {})      # {slot id: course code}
+    cut = fx.paste_truncate_after
+
+    L = []
+    a = L.append
+    truncation_point = [None]
+
+    def sub_block(heading, status, glue):
+        (paste_glued if glue else paste_split)(L, heading, status)
+
+    def still(payload):
+        a("Still needed:")
+        a("")
+        a(payload)
+
+    applied = int(fx.applied)
+    a(PASTE_PREAMBLE)
+    a("")
+
+    degree_heading = "Degree in %s" % ("Associate in Science Transfer"
+                                       if fx.degree.startswith("AS")
+                                       else "Associate in Arts Transfer")
+    paste_glued(L, degree_heading, PASTE_OPEN)
+    a("")
+    a("Unmet conditions for this set of requirements:")
+    a("")
+    a("60-90 credits are required. You currently have %d, you still need %d more credits."
+      % (applied, 90 - applied))
+    a("")
+    a("Your GPA is %s; a GPA of 2.0 is required" % f2(fx.overall_gpa))
+    L.extend(["", "", "", ""])                                   # a four-blank run
+
+    arts_heading = paste_area_heading(AREA_BLOCKS[2][0])
+    paste_split(L, "Cal-GETC Certification", PASTE_OPEN)
+    a("")
+    still("See %s section" % arts_heading)
+    L.extend(["", "", "", "", "", ""])                           # a six-blank run
+    a("Two courses are required from two different disciplines, and a course that counts "
+      "here may count for one other area as well.")
+    a("")
+
+    glue = True
+    for header, required, slot_ids in AREA_BLOCKS:
+        is_area1 = header.startswith("AREA 1")
+        open_here = [s for s in slot_ids if s in open_counts]
+        area_status = PASTE_OPEN if open_here else PASTE_DONE
+        paste_split(L, paste_area_heading(header), area_status)
+        a("")
+        if is_area1:
+            short = required - int(fx.area1_units)
+            a("Unmet conditions for this set of requirements:")
+            a("")
+            a("%d quarter units are required. You currently have %s, you still need %d more units."
+              % (required, units_str(fx.area1_units), short))
+            a("")
+        for sid in slot_ids:
+            heading = PASTE_SUBBLOCK[sid]
+            glue = not glue
+            if sid in open_counts:
+                in_progress = ip_home.get(sid)
+                sub_block(heading, PASTE_IP if in_progress else PASTE_OPEN, glue)
+                a("")
+                still(paste_listing(open_counts[sid], GE[sid]["codes"]))
+                a("")
+                if in_progress:
+                    term, course = held_rows[in_progress]
+                    before = len(L)
+                    paste_record(L, term, course)
+                    # Where a truncated paste stops: partway through this
+                    # record, right after its grade line, with nothing closing
+                    # the block and no trailing newline.
+                    truncation_point[0] = before + 5
+                    a("")
+            elif sid in fx.satisfied:
+                sub_block(heading, PASTE_DONE, glue)
+                a("")
+                for code in fx.satisfied[sid]:
+                    if code not in held_rows:
+                        continue
+                    term, course = held_rows[code]
+                    paste_record(L, term, course)
+                    a("")
+        if is_area1:
+            # The one place a tab header is followed immediately by a status
+            # line. Oral communication is not a Cal-GETC slot of its own here,
+            # but the audit still prints the course that met it.
+            oral = [(t, c) for t, c in (held_rows.get(k, (None, None))
+                                        for k in ("COMM C1000", "COMM 4")) if c is not None]
+            if oral:
+                a(TAB_HEADER)
+                paste_glued(L, "Oral Communication", PASTE_DONE)
+                a("")
+                for term, course in oral:
+                    paste_record(L, term, course)
+                    a("")
+
+    prog_slots = PROGRAM_SLOTS.get(fx.program, {}).get("slots", [])
+    paste_glued(L, fx.major_title, PASTE_OPEN)
+    a("")
+    for slot in prog_slots:
+        glue = not glue
+        heading = slot["audit_label"]
+        if slot["id"] in fx.satisfied:
+            sub_block(heading, PASTE_DONE, glue)
+            a("")
+            for code in fx.satisfied[slot["id"]]:
+                if code not in held_rows:
+                    continue
+                term, course = held_rows[code]
+                paste_record(L, term, course)
+                a("")
+        else:
+            sub_block(heading, PASTE_OPEN, glue)
+            a("")
+            still(paste_listing(slot["count"], slot["codes"]))
+            a("")
+
+    # The elective cluster, and the second tab header -- this one followed
+    # immediately by a sub-heading rather than by a status line.
+    elective = int(fx.elective_units)
+    paste_glued(L, "Other Coursework", PASTE_OPEN)
+    a("")
+    a("Unmet conditions for this set of requirements:")
+    a("")
+    a("%d quarter units are required. You currently have %d, you still need %d more units."
+      % (elective + 8, elective, 8))
+    a("")
+    a(TAB_HEADER)
+    a("Total Units")
+    a("")
+    for term, course in fx.in_progress_rows + fx.elective_rows:
+        paste_record(L, term, course)
+        a("")
+
+    if cut == "mid-record":
+        if truncation_point[0] is None:
+            raise SystemExit("%s: nothing to truncate: no in-progress record was printed" % fx.slug)
+        return "\n".join(L[:truncation_point[0]])        # no trailing newline
+    while L and L[-1] == "":
+        L.pop()
+    return "\n".join(L) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Checking a web paste against the shape it is supposed to have.
+#
+# The same four-phase recognition the parser will need: context-free line kinds
+# first, then the positional slots of a course record, then the heading repeat,
+# then a catch-all.  A fixture that leaves a line unaccounted for, or that drops
+# one of the quirks, is a fixture that has stopped being a test.
+
+PASTE_CODE = r"(?:F\d{2,3}(?:[A-Z]{1,2}|\.)|C\d{4}[A-Z]?)"
+PASTE_DEPT = r"[A-Z_]{3,4}"
+
+PASTE_LINE_KINDS = [
+    ("TAB_HEADER", re.compile(r"^Course\tTitle\tGrade\tUnits\tTerm\tRepeated$")),
+    ("PREAMBLE", re.compile(r"^\[[^\]]+\] All Courses must be completed with a Grade of 'C' or better$")),
+    ("STILL_NEEDED", re.compile(r"^Still needed:$")),
+    ("UNMET", re.compile(r"^Unmet conditions for this set of requirements:$")),
+    ("CREDIT_SHORTFALL", re.compile(
+        r"^\d+-\d+ credits are required\. You currently have \d+, you still need \d+ more credits\.$")),
+    ("UNIT_SHORTFALL", re.compile(
+        r"^\d+ \w+ units are required\. You currently have \d+, you still need \d+ more units\.$")),
+    ("GPA", re.compile(r"^Your GPA is \d+\.\d+; a GPA of \d+\.\d+ is required$")),
+    ("STATUS", re.compile(r"^(?P<heading>.*?)\s*(?P<status>%s)(?P<dup>.*)$"
+                          % "|".join(re.escape(s) for s in PASTE_STATUSES))),
+    ("NEEDED_CLASSES", re.compile(r"^\d+ Class(?:es)? in (?P<alts>.+)$")),
+    ("NEEDED_SEE", re.compile(r"^See (?P<heading>.+) section$")),
+    ("CODE_LINE", re.compile(r"^%s %s$" % (PASTE_DEPT, PASTE_CODE))),
+]
+
+PASTE_SLOT_KINDS = {
+    2: ("TITLE_LINE", re.compile(r"^[A-Z0-9 &/,.:()\-]{2,}$")),
+    4: ("GRADE_LINE", re.compile(r"^(?:[A-F][+-]?|IP)$")),
+    6: ("UNITS_LINE", re.compile(r"^\(?\d+(?:\.\d+)?\)?$")),
+    8: ("TERM_LINE", re.compile(r"^(?:19|20)\d{2} [A-Z][a-z]+ [A-Z][a-z]+$")),
+}
+
+PASTE_ALT = re.compile(r"^(?:(?P<dept>%s) )?(?P<code>%s)$" % (PASTE_DEPT, PASTE_CODE))
+
+PASTE_RX = dict(PASTE_LINE_KINDS)
+RECORD_SLOTS = ("TITLE_LINE", "GRADE_LINE", "UNITS_LINE", "TERM_LINE")
+UNKNOWN = "?"
+
+
+def classify_paste(text):
+    """Every line's kind, by the four phases. Unrecognised lines come back as UNKNOWN."""
+    lines = text.split("\n")
+    if text.endswith("\n"):
+        lines = lines[:-1]
+    kinds = [UNKNOWN] * len(lines)
+
+    # phase 2 first, so a record's slots are reserved before anything else can
+    # claim them: an ALL-CAPS course title is indistinguishable from an ALL-CAPS
+    # area heading out of context.
+    i = 0
+    while i < len(lines):
+        if PASTE_RX["CODE_LINE"].match(lines[i]):
+            kinds[i] = "CODE_LINE"
+            for off in range(1, 9):
+                if i + off >= len(lines):
+                    break
+                kinds[i + off] = "RECORD_BLANK" if off % 2 else PASTE_SLOT_KINDS[off][0]
+            i += 9
+            continue
+        i += 1
+
+    for n, line in enumerate(lines):
+        if kinds[n] != UNKNOWN:
+            continue
+        if line == "":
+            kinds[n] = "BLANK"
+            continue
+        for name, rx in PASTE_LINE_KINDS:
+            if rx.match(line):
+                kinds[n] = name
+                break
+        if kinds[n] != UNKNOWN:
+            continue
+        # phase 3: the heading of a split-form status line, repeated
+        if n and kinds[n - 1] == "STATUS":
+            m = PASTE_RX["STATUS"].match(lines[n - 1])
+            if m and not m.group("dup") and m.group("heading") == line:
+                kinds[n] = "HEADING_REPEAT"
+                continue
+        # phase 4
+        kinds[n] = "SUBHEADING" if len(line) < 40 and " " in line else "PROSE"
+    return lines, kinds
+
+
+def paste_problems(slug, text, truncated):
+    """Everything this paste must get right, checked rather than asserted."""
+    bad = []
+    say = lambda m: bad.append("%s: %s" % (slug, m))
+
+    if truncated and text.endswith("\n"):
+        say("a truncated paste must not end with a newline")
+    if not truncated and not text.endswith("\n"):
+        say("a complete paste must end with a newline")
+
+    lines, kinds = classify_paste(text)
+    counts = {}
+    for k in kinds:
+        counts[k] = counts.get(k, 0) + 1
+    for n, (line, kind) in enumerate(zip(lines, kinds)):
+        if kind == UNKNOWN:
+            say("line %d is unaccounted for: %r" % (n, line))
+        elif kind in RECORD_SLOTS:
+            off = [2, 4, 6, 8][RECORD_SLOTS.index(kind)]
+            if not PASTE_SLOT_KINDS[off][1].match(line):
+                say("line %d sits in a record's %s slot but does not look like one: %r"
+                    % (n, kind, line))
+
+    if not lines or kinds[0] != "PREAMBLE":
+        say("line 0 must be the bracketed preamble")
+
+    # every status line repeats its heading, one way or the other
+    glued = split = 0
+    phrases = set()
+    status_rx = PASTE_RX["STATUS"]
+    for n, (line, kind) in enumerate(zip(lines, kinds)):
+        if kind != "STATUS":
+            continue
+        m = status_rx.match(line)
+        if m is None:
+            say("line %d was classified as a status line but no longer matches" % n)
+            continue
+        phrases.add(m.group("status"))
+        heading, dup = m.group("heading"), m.group("dup")
+        if dup:
+            if dup != heading:
+                say("line %d glues %r after the status but the heading is %r" % (n, dup, heading))
+            glued += 1
+        elif n + 1 < len(lines) and lines[n + 1] == heading:
+            split += 1
+        elif n + 1 < len(lines):
+            say("line %d is a split status line but line %d is %r, not the heading %r"
+                % (n, n + 1, lines[n + 1], heading))
+    if not glued:
+        say("no status line glues its heading back on with no separator")
+    if not split:
+        say("no status line repeats its heading on the following line")
+    for phrase in PASTE_STATUSES:
+        if phrase not in phrases:
+            say("the status phrase %r never appears" % phrase)
+
+    # the tab header survives the copy; the table body does not
+    if not counts.get("TAB_HEADER"):
+        say("the tab-separated column header never appears")
+    for n, kind in enumerate(kinds):
+        if kind == "TAB_HEADER":
+            if n and lines[n - 1] != "":
+                say("line %d: the tab header must be preceded by a blank line" % n)
+            if n + 1 < len(lines) and (lines[n + 1] == "" or "\t" in lines[n + 1]):
+                say("line %d: the tab header must be followed by a non-blank, non-tabbed line" % n)
+
+    # Still needed: alone, one blank, exactly one payload
+    for n, kind in enumerate(kinds):
+        if kind != "STILL_NEEDED":
+            continue
+        if n + 2 >= len(lines) or lines[n + 1] != "" or lines[n + 2] == "":
+            say("line %d: 'Still needed:' must be followed by one blank line and one payload" % n)
+        elif kinds[n + 2] not in ("NEEDED_CLASSES", "NEEDED_SEE", "UNIT_SHORTFALL", "CREDIT_SHORTFALL"):
+            say("line %d: the payload under 'Still needed:' is a %s" % (n + 2, kinds[n + 2]))
+    for name in ("STILL_NEEDED", "NEEDED_SEE", "NEEDED_CLASSES", "UNMET",
+                 "CREDIT_SHORTFALL", "UNIT_SHORTFALL", "GPA", "CODE_LINE", "HEADING_REPEAT"):
+        if not counts.get(name):
+            say("no %s line" % name)
+
+    # alternation lists: sticky departments, and all three code shapes
+    sticky = short_form = period_mid_line = 0
+    for line, kind in zip(lines, kinds):
+        if kind != "NEEDED_CLASSES":
+            continue
+        listed = PASTE_RX["NEEDED_CLASSES"].match(line)
+        if listed is None:
+            say("line %r was classified as a Still needed list but no longer matches" % line)
+            continue
+        alts = listed.group("alts").split(" or ")
+        for pos, alt in enumerate(alts):
+            m = PASTE_ALT.match(alt)
+            if not m:
+                say("%r is not a (DEPT )?CODE alternative" % alt)
+                continue
+            if pos == 0 and not m.group("dept"):
+                say("the first alternative of %r carries no department" % line)
+            if pos and not m.group("dept"):
+                sticky += 1
+            code = m.group("code")
+            if re.match(r"^F\d{2}[A-Z]{2}$", code):
+                short_form += 1
+            if code.endswith(".") and pos < len(alts) - 1:
+                period_mid_line += 1
+    if not sticky:
+        say("no bare alternative inherits the department before it")
+    if not short_form:
+        say("no two-digit, two-letter short form (F01AH) in any list")
+    if not period_mid_line:
+        say("no trailing-period code sits mid-line in front of ' or '")
+
+    # course records: parenthesised units exactly when the grade is IP
+    grades = set()
+    for n, kind in enumerate(kinds):
+        if kind != "CODE_LINE":
+            continue
+        grade = lines[n + 4] if n + 4 < len(lines) else None
+        units = lines[n + 6] if n + 6 < len(lines) else None
+        if grade is None or units is None:
+            continue                      # a record the truncation cut short
+        grades.add(grade)
+        if (grade == "IP") != units.startswith("("):
+            say("record at line %d: grade %r and units %r disagree about being in progress"
+                % (n, grade, units))
+    if "B+" not in grades:
+        say("no course record carries a B+")
+    if "IP" not in grades and not truncated:
+        say("no course record is in progress")
+
+    # the long blank runs the collapsed tables leave behind
+    runs, run = [], 0
+    for line in lines:
+        if line == "":
+            run += 1
+        else:
+            runs.append(run)
+            run = 0
+    runs.append(run)
+    if max(runs) < 6:
+        say("no run of six blank lines (the longest is %d)" % max(runs))
+    if 4 not in runs:
+        say("no run of exactly four blank lines")
+
+    if truncated:
+        last = [n for n, k in enumerate(kinds) if k == "CODE_LINE"]
+        if not last or len(lines) - last[-1] >= 9:
+            say("a truncated paste must stop partway through a course record")
+        if any(k == "TAB_HEADER" and n > last[-1] for n, k in enumerate(kinds)):
+            say("the truncated paste prints something after the record it was cut in")
+    return bad
+
+
+# ---------------------------------------------------------------------------
 # PESC transcripts.
 
 
@@ -1228,6 +1752,22 @@ def ingest_audit_today(fx):
                else "this student has already met that requirement, so the audit does not print its label")
         slots = "refused: slot %s: label not found (%s)" % (missing[0], why)
         rec = "clean: block unit totals, class counts, total units applied and Area 1 GPA all match"
+    if fx.web_shape == "paste":
+        web = {
+            "requirementSlots": "refused: the web paste has no line where a block header and its "
+                                "status sit apart, and no fixed-width gutter at all",
+            "parseRows": "0 rows: one field per line, so there are no two-space field separators",
+            "reconcile": "nothing to reconcile",
+            "see": "the fixture's own `web_paste` block says what a parser that could read this "
+                   "shape would have to find",
+        }
+    else:
+        web = {
+            "requirementSlots": "refused: no 'AREA 1 - ENGLISH COMMUNICATION  INCOMPLETE' header "
+                                "(no block header and status share a line in the web shape)",
+            "parseRows": "0 rows: one cell per line, so there are no two-space field separators",
+            "reconcile": "nothing to reconcile",
+        }
     return {
         "note": "observed by running this commit's Ingest.Audit over these files; "
                 "'refused' records a limitation of the parser, not of the fixture",
@@ -1237,17 +1777,59 @@ def ingest_audit_today(fx):
             "reconcile": rec,
             "foothillDoc": "builds a PESC document, one session per quarter",
         },
-        "audit-web.txt": {
-            "requirementSlots": "refused: no 'AREA 1 - ENGLISH COMMUNICATION  INCOMPLETE' header "
-                                "(no block header and status share a line in the web shape)",
-            "parseRows": "0 rows: one cell per line, so there are no two-space field separators",
-            "reconcile": "nothing to reconcile",
-        },
+        "audit-web.txt": web,
+    }
+
+
+def paste_expectations(fx):
+    """What Ingest.Audit must read out of a web-paste audit once it can read one.
+
+    Derived from the rendered paste itself, so the two cannot drift: everything
+    below was recovered from `audit-web.txt` by the same four-phase recognition
+    the parser needs (`classify_paste`), not written by hand.
+
+    `parser_reads_it` is the handoff between this fixture and the parser work.
+    It is false while `Ingest.Audit` still refuses the web-paste shape, and
+    `tabulate/test/InvariantSpec.hs` asserts that refusal -- which is how these
+    fixtures are known to fail against today's parser. The task that teaches
+    `tabulate/src/Ingest/Audit.hs` the paste shape flips this to true, and the
+    same test then holds the parser to every figure below.
+    """
+    text = paste_audit(fx)
+    lines, kinds = classify_paste(text)
+    records, partial = [], 0
+    for n, kind in enumerate(kinds):
+        if kind != "CODE_LINE":
+            continue
+        if n + 8 >= len(lines):
+            partial += 1                      # a record the truncation cut short
+            continue
+        records.append({"code": lines[n], "title": lines[n + 2], "grade": lines[n + 4],
+                        "units": lines[n + 6], "term": lines[n + 8]})
+    pick = lambda want: [lines[n] for n, k in enumerate(kinds) if k == want]
+    return {
+        "note": "what the paste says, recovered from audit-web.txt by the generator's own "
+                "four-phase classifier; the parser must agree with it",
+        "parser_reads_it": False,
+        "why_not": "Ingest.Audit anchors on the printed worksheet's geometry: a block header "
+                   "and its status never share a line there, and a course row is one line with "
+                   "two-space field separators. A web paste has neither.",
+        "lines": len(lines),
+        "truncated": bool(fx.paste_truncate_after),
+        "trailing_newline": text.endswith("\n"),
+        "requirement_blocks": kinds.count("STATUS"),
+        "heading_repeats": kinds.count("HEADING_REPEAT"),
+        "tab_headers": kinds.count("TAB_HEADER"),
+        "course_records": records,
+        "records_cut_short": partial,
+        "still_needed_lists": pick("NEEDED_CLASSES"),
+        "cross_references": pick("NEEDED_SEE"),
+        "unparsed_prose": kinds.count("PROSE"),
     }
 
 
 def fixture_manifest(fx):
-    return {
+    manifest = {
         "fixture": fx.slug,
         "student": "%s %s (fictional)" % (fx.first, fx.last),
         "student_id": fx.sid,
@@ -1268,9 +1850,13 @@ def fixture_manifest(fx):
         },
         "horizon": [name for name, _ in HORIZON],
         "edge_cases": fx.edge_cases,
+        "web_audit_shape": fx.web_shape,
         "ingest_audit_today": ingest_audit_today(fx),
         "fictional": True,
     }
+    if fx.web_shape == "paste":
+        manifest["web_paste"] = paste_expectations(fx)
+    return manifest
 
 
 # ---------------------------------------------------------------------------
@@ -1613,6 +2199,117 @@ def build():
     )
     fixtures.append(terrence)
 
+    # -- 7. The web paste, in full -----------------------------------------
+    noor = Fixture(
+        slug="noor-velasco-webpaste",
+        last="Velasco", first="Noor", sid="99000107",
+        degree="AS Transfer Degree - FH",
+        major_title="Film, Television & Electronic Media for Transfer",
+        program="film-television-electronic-media-ast",
+        program_kind="data/programs/film-television-electronic-media-ast.json, ingested from the catalog",
+        web_shape="paste",
+        terms=[
+            Term("Fall 2024", [Course("ENGL C1000", "B+"), Course("MDIA 1", "A"), Course("ETHN 3", "A-")]),
+            Term("Winter 2025", [Course("COMM C1000", "A"), Course("MDIA 2A", "B+"), Course("PHIL 4", "B")]),
+            Term("Spring 2025", [Course("MDIA 11", "IP"), Course("BIOL 14", "IP")]),
+        ],
+        ucsc_terms=[],
+        assumptions=[],
+        open_ge=[("1B", 1), ("2", 1), ("4", 2), ("5-phys", 1), ("5-bio", 1), ("5-lab", 1)],
+        satisfied={"1A": ["ENGL C1000"], "3-arts": ["MDIA 1"], "3-hum": ["PHIL 4"],
+                   "6": ["ETHN 3"], "mdia1": ["MDIA 1"], "select-2": ["MDIA 2A"]},
+        witness=[
+            (0, ["ENGL C1001", "CHEM 1A"]),              # Winter 2027: 5 + 5 = 10
+            (1, ["STAT C1000", "MDIA 81B", "MDIA 20"]),  # Spring 2027: 5 + 4 + 4 = 13
+            (2, ["BIOL 10", "ANTH 2A", "MDIA 2B"]),      # Fall 2027:   5 + 4 + 4 = 13
+            (3, ["COMM 5", "PSYC C1000"]),               # Winter 2028: 5 + 5 = 10
+        ],
+        edge_cases=[
+            "audit-web.txt is the shape a Degree Works worksheet arrives in when a student "
+            "selects it in a browser and pastes it: every heading printed twice, one field per "
+            "line, a tab-separated column header with no table under it, and no geometry at all",
+            "both ways a status line repeats its heading: glued straight back on with no "
+            "separator, and repeated alone on the following line",
+            "all three status phrases, including the in-progress one, whose modal is 'should'",
+            "an in-progress requirement: BIOL 14 carries grade IP and its units are "
+            "parenthesised, which is the only other signal that it is in progress",
+            "a sub-block heading with a colon and no space after it, and another containing "
+            "' or ' - which is also what separates the alternatives of a Still needed list",
+            "an area heading printed with no space in front of its hyphen, next to five printed "
+            "with one",
+            "Still needed lists with sticky departments, a two-digit two-letter short form "
+            "(MATH F01AH) and trailing-period codes sitting mid-line in front of ' or '",
+            "in-progress work is not held, so MDIA 11 leaves the List C slot open and BIOL 14 "
+            "leaves Area 5 Biological Sciences open",
+        ],
+        notes={
+            "paste_in_progress": {"5-bio": "BIOL 14"},
+            "prerequisite_edges": [("ENGL C1001", "ENGL C1000")],
+            "prose": [
+                "The audit this fixture models was never printed to PDF, so audit-layout.txt is "
+                "the same record rendered the old way, for comparison; audit-web.txt is the one "
+                "that matters.",
+                "MDIA 52 is offered in no snapshot, so the mdia52 slot stays open after every "
+                "quarter in the horizon, as in the other media fixtures.",
+                "Spring 2025 is entirely in progress: it attempts 9 units and earns none, so "
+                "Capacity.wentWell rejects it and the cap comes from the two 13-unit quarters.",
+            ],
+        },
+    )
+    fixtures.append(noor)
+
+    # -- 8. The web paste, cut off partway ---------------------------------
+    wren = Fixture(
+        slug="wren-castellanos-truncated",
+        last="Castellanos", first="Wren", sid="99000108",
+        degree="AS Transfer Degree - FH",
+        major_title="Film, Television & Electronic Media for Transfer",
+        program="film-television-electronic-media-ast",
+        program_kind="data/programs/film-television-electronic-media-ast.json, ingested from the catalog",
+        web_shape="paste",
+        paste_truncate_after="mid-record",
+        terms=[
+            Term("Winter 2026", [Course("ENGL C1000", "B+"), Course("ETHN 5", "A"), Course("PSYC C1000", "B+")]),
+            Term("Spring 2026", [Course("COMM C1000", "A-"), Course("SOC 1", "B+")]),
+            Term("Fall 2026", [Course("ANTH 1", "IP"), Course("MDIA 2A", "IP")]),
+        ],
+        ucsc_terms=[],
+        assumptions=[],
+        open_ge=[("1B", 1), ("2", 1), ("3-arts", 1), ("3-hum", 1),
+                 ("5-phys", 1), ("5-bio", 1), ("5-lab", 1)],
+        satisfied={"1A": ["ENGL C1000"], "4": ["PSYC C1000", "SOC 1"], "6": ["ETHN 5"]},
+        witness=[
+            (0, ["ENGL C1001", "STAT C1000", "MDIA 1"]),  # Winter 2027: 5 + 5 + 4 = 14
+            (1, ["MDIA 81B", "MDIA 20", "CHEM 1A"]),      # Spring 2027: 4 + 4 + 5 = 13
+            (2, ["COMM 5", "HUMN 10", "BIOL 10"]),        # Fall 2027:   5 + 4 + 5 = 14
+            (3, ["MDIA 2A", "MDIA 2B"]),                  # Winter 2028: 4 + 4 = 8
+        ],
+        edge_cases=[
+            "audit-web.txt stops partway through a course record: no trailing newline, nothing "
+            "closing the block it was cut in, and no major block at all. A chat paste can end "
+            "anywhere, and a parser must emit the half-record as a partial rather than drop it "
+            "or refuse the document",
+            "the audit therefore shows General Education only, while the fixture's programme "
+            "still contributes its six major slots: what the paste does not say is not evidence "
+            "that the requirement is gone",
+            "an in-progress record is where the cut falls - the grade line survives, the units "
+            "and term lines do not",
+            "ANTH 1 and MDIA 2A are in progress and so are not held: Area 5 Biological Sciences "
+            "and List B are both still open, and the plan takes MDIA 2A again",
+        ],
+        notes={
+            "paste_in_progress": {"5-bio": "ANTH 1"},
+            "prerequisite_edges": [("ENGL C1001", "ENGL C1000")],
+            "prose": [
+                "Two quarters went well, at 14 and 10 units, so the cap is 14.",
+                "Everything the audit would have printed after the cut is still true of the "
+                "fixture; audit-layout.txt prints the whole of it, which is what makes the pair "
+                "useful for testing how much a parser recovers from a partial document.",
+            ],
+        },
+    )
+    fixtures.append(wren)
+
     return fixtures
 
 
@@ -1653,7 +2350,12 @@ def main():
         write(os.path.join(d, "fixture.json"),
               json.dumps(fixture_manifest(fx), indent=2, sort_keys=True) + "\n")
         write(os.path.join(d, "audit-layout.txt"), layout_audit(fx))
-        write(os.path.join(d, "audit-web.txt"), web_audit(fx))
+        if fx.web_shape == "paste":
+            paste = paste_audit(fx)
+            problems.extend(paste_problems(fx.slug, paste, bool(fx.paste_truncate_after)))
+            write(os.path.join(d, "audit-web.txt"), paste)
+        else:
+            write(os.path.join(d, "audit-web.txt"), web_audit(fx))
         write(os.path.join(d, "requirements.json"),
               json.dumps(requirements_json(fx), indent=1, sort_keys=True) + "\n")
         write(os.path.join(d, "preferences.toml"), PREFERENCES)

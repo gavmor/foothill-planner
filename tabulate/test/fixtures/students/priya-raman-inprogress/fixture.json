@@ -48,5 +48,6 @@
   "program_file": "data/programs/engineering.json",
   "program_source": "data/programs/engineering.json, ingested from the catalog",
   "student": "Priya Raman (fictional)",
-  "student_id": "99000105"
+  "student_id": "99000105",
+  "web_audit_shape": "cells"
 }

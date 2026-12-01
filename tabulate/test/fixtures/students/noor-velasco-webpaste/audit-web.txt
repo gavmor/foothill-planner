@@ -1,0 +1,282 @@
+[Guide] All Courses must be completed with a Grade of 'C' or better
+
+Degree in Associate in Science Transfer Not completeDegree in Associate in Science Transfer
+
+Unmet conditions for this set of requirements:
+
+60-90 credits are required. You currently have 26, you still need 64 more credits.
+
+Your GPA is 3.56; a GPA of 2.0 is required
+
+
+
+
+Cal-GETC Certification Not complete
+Cal-GETC Certification
+
+Still needed:
+
+See AREA 3 - ARTS & HUMANITIES section
+
+
+
+
+
+
+Two courses are required from two different disciplines, and a course that counts here may count for one other area as well.
+
+AREA 1 - ENGLISH COMMUNICATION Not complete
+AREA 1 - ENGLISH COMMUNICATION
+
+Unmet conditions for this set of requirements:
+
+12 quarter units are required. You currently have 10, you still need 2 more units.
+
+English Composition Requirement is complete
+English Composition
+
+ENGL C1000
+
+COLLEGE COMPOSITION
+
+B+
+
+5
+
+2024 Fall Foothill
+
+Critical Thinking:Composition Not completeCritical Thinking:Composition
+
+Still needed:
+
+1 Class in ENGL C1001 or C1001H or C1003 or C1003H or PHIL F001.
+
+Course	Title	Grade	Units	Term	Repeated
+Oral Communication Requirement is completeOral Communication
+
+COMM C1000
+
+PUBLIC SPEAKING
+
+A
+
+5
+
+2025 Winter Foothill
+
+AREA 2 - MATH CONCEPTS & QUANTITATIVE REASONING Not complete
+AREA 2 - MATH CONCEPTS & QUANTITATIVE REASONING
+
+Quantitative Reasoning Not complete
+Quantitative Reasoning
+
+Still needed:
+
+1 Class in C_S F018. or MATH F001A or F01AH or F048C or PSYC F007. or STAT C1000
+
+AREA 3 - ARTS & HUMANITIES Requirement is complete
+AREA 3 - ARTS & HUMANITIES
+
+Arts Requirement is completeArts
+
+MDIA F001.
+
+INTRODUCTION TO FILM STUDIES
+
+A
+
+4
+
+2024 Fall Foothill
+
+Humanities Requirement is complete
+Humanities
+
+PHIL F004.
+
+INTRODUCTION TO ETHICS
+
+B
+
+4
+
+2025 Winter Foothill
+
+AREA 4 - SOCIAL & BEHAVIORAL SCIENCES Not complete
+AREA 4 - SOCIAL & BEHAVIORAL SCIENCES
+
+Two courses from two disciplines Not completeTwo courses from two disciplines
+
+Still needed:
+
+2 Classes in ANTH F002A or ECON F001A or POLS C1000 or PSYC C1000 or SOC F001.
+
+AREA 5 - PHYSICAL & BIOLOGICAL SCIENCES Not complete
+AREA 5 - PHYSICAL & BIOLOGICAL SCIENCES
+
+Physical Sciences Not complete
+Physical Sciences
+
+Still needed:
+
+1 Class in ASTR F010A or CHEM F001A or GEOG F001. or PHYS F002A
+
+Biological Sciences When the in-progress classes are completed this requirement should be completeBiological Sciences
+
+Still needed:
+
+1 Class in ANTH F001. or BIOL F001A or F010. or F014.
+
+BIOL F014.
+
+LIFE IN THE COASTAL ZONE
+
+IP
+
+(5)
+
+2025 Spring Foothill
+
+Laboratory Activity or Field Study Not complete
+Laboratory Activity or Field Study
+
+Still needed:
+
+1 Class in ANTH F001L or BIOL F001A or CHEM F001A
+
+AREA 6- ETHNIC STUDIES Requirement is complete
+AREA 6- ETHNIC STUDIES
+
+Ethnic Studies Requirement is completeEthnic Studies
+
+ETHN F003.
+
+CHICANX LATINX STUDIES
+
+A-
+
+4
+
+2024 Fall Foothill
+
+Film, Television & Electronic Media for Transfer Not completeFilm, Television & Electronic Media for Transfer
+
+Mass Communication Not complete
+Mass Communication
+
+Still needed:
+
+1 Class in COMM F005.
+
+Introduction to Film Studies Requirement is completeIntroduction to Film Studies
+
+MDIA F001.
+
+INTRODUCTION TO FILM STUDIES
+
+A
+
+4
+
+2024 Fall Foothill
+
+Screenwriting for Narrative Media Not complete
+Screenwriting for Narrative Media
+
+Still needed:
+
+1 Class in MDIA F052.
+
+List A: one course from each area Not completeList A: one course from each area
+
+Still needed:
+
+2 Classes in MDIA F020. or F081B
+
+List B: one course Requirement is complete
+List B: one course
+
+MDIA F002A
+
+FILM HISTORY I
+
+B+
+
+4
+
+2025 Winter Foothill
+
+List C: one course Not completeList C: one course
+
+Still needed:
+
+1 Class in HUMN F011. or F011H or F012. or F012H or F013. or MDIA F011. or F011H or F012. or F012H or F013. or F002B or F002C or F030. or F031. or F005. or F008A or F008B
+
+Other Coursework Not completeOther Coursework
+
+Unmet conditions for this set of requirements:
+
+24 quarter units are required. You currently have 16, you still need 8 more units.
+
+Course	Title	Grade	Units	Term	Repeated
+Total Units
+
+MDIA F011.
+
+SOUND DESIGN FOR SCREEN MEDIA
+
+IP
+
+(4)
+
+2025 Spring Foothill
+
+BIOL F014.
+
+LIFE IN THE COASTAL ZONE
+
+IP
+
+(5)
+
+2025 Spring Foothill
+
+MDIA F001.
+
+INTRODUCTION TO FILM STUDIES
+
+A
+
+4
+
+2024 Fall Foothill
+
+ETHN F003.
+
+CHICANX LATINX STUDIES
+
+A-
+
+4
+
+2024 Fall Foothill
+
+MDIA F002A
+
+FILM HISTORY I
+
+B+
+
+4
+
+2025 Winter Foothill
+
+PHIL F004.
+
+INTRODUCTION TO ETHICS
+
+B
+
+4
+
+2025 Winter Foothill

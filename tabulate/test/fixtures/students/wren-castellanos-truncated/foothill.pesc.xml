@@ -1,0 +1,26 @@
+<?xml version='1.0' ?>
+<ColTrn:CollegeTranscript xmlns:ColTrn="urn:org:pesc:message:CollegeTranscript:v1.8.0">
+  <TransmissionData>
+    <Source><Organization><OrganizationName>Foothill College (fictional student Wren Castellanos)</OrganizationName></Organization></Source>
+  </TransmissionData>
+  <Student>
+    <AcademicRecord>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Winter 2026</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>ENGL</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>COLLEGE COMPOSITION</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>ETHN</CourseSubjectAbbreviation><CourseNumber>5</CourseNumber><CourseTitle>ASIAN AMERICAN STUDIES</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>PSYC</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>GENERAL PSYCHOLOGY</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Spring 2026</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>COMM</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>PUBLIC SPEAKING</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>SOC</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>INTRODUCTION TO SOCIOLOGY</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Fall 2026</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>0</CourseCreditEarned><CourseAcademicGrade>IP</CourseAcademicGrade><CourseSubjectAbbreviation>ANTH</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>PHYSICAL ANTHROPOLOGY</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>0</CourseCreditEarned><CourseAcademicGrade>IP</CourseAcademicGrade><CourseSubjectAbbreviation>MDIA</CourseSubjectAbbreviation><CourseNumber>2A</CourseNumber><CourseTitle>FILM HISTORY I</CourseTitle></Course>
+      </AcademicSession>
+    </AcademicRecord>
+  </Student>
+</ColTrn:CollegeTranscript>

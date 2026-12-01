@@ -1,0 +1,185 @@
+{
+  "degree": "AS Transfer Degree - FH",
+  "edge_cases": [
+    "audit-web.txt is the shape a Degree Works worksheet arrives in when a student selects it in a browser and pastes it: every heading printed twice, one field per line, a tab-separated column header with no table under it, and no geometry at all",
+    "both ways a status line repeats its heading: glued straight back on with no separator, and repeated alone on the following line",
+    "all three status phrases, including the in-progress one, whose modal is 'should'",
+    "an in-progress requirement: BIOL 14 carries grade IP and its units are parenthesised, which is the only other signal that it is in progress",
+    "a sub-block heading with a colon and no space after it, and another containing ' or ' - which is also what separates the alternatives of a Still needed list",
+    "an area heading printed with no space in front of its hyphen, next to five printed with one",
+    "Still needed lists with sticky departments, a two-digit two-letter short form (MATH F01AH) and trailing-period codes sitting mid-line in front of ' or '",
+    "in-progress work is not held, so MDIA 11 leaves the List C slot open and BIOL 14 leaves Area 5 Biological Sciences open"
+  ],
+  "fictional": true,
+  "files": {
+    "assumptions": "ucsc-assumptions.toml",
+    "audit_layout": "audit-layout.txt",
+    "audit_web": "audit-web.txt",
+    "expected_plan": "expected-plan.json",
+    "foothill_transcript": "foothill.pesc.xml",
+    "preferences": "preferences.toml",
+    "requirements": "requirements.json",
+    "ucsc_transcript": "ucsc.pesc.xml"
+  },
+  "fixture": "noor-velasco-webpaste",
+  "horizon": [
+    "Winter 2027",
+    "Spring 2027",
+    "Fall 2027",
+    "Winter 2028",
+    "Spring 2028",
+    "Fall 2028",
+    "Winter 2029",
+    "Spring 2029"
+  ],
+  "ingest_audit_today": {
+    "audit-layout.txt": {
+      "foothillDoc": "builds a PESC document, one session per quarter",
+      "parseRows": "8 rows",
+      "reconcile": "clean: block unit totals, class counts, total units applied and Area 1 GPA all match",
+      "requirementSlots": "refused: slot 3-arts: label not found (this student has already met that requirement, so the audit does not print its label)"
+    },
+    "audit-web.txt": {
+      "parseRows": "0 rows: one field per line, so there are no two-space field separators",
+      "reconcile": "nothing to reconcile",
+      "requirementSlots": "refused: the web paste has no line where a block header and its status sit apart, and no fixed-width gutter at all",
+      "see": "the fixture's own `web_paste` block says what a parser that could read this shape would have to find"
+    },
+    "note": "observed by running this commit's Ingest.Audit over these files; 'refused' records a limitation of the parser, not of the fixture"
+  },
+  "major_title": "Film, Television & Electronic Media for Transfer",
+  "program": "film-television-electronic-media-ast",
+  "program_file": "data/programs/film-television-electronic-media-ast.json",
+  "program_source": "data/programs/film-television-electronic-media-ast.json, ingested from the catalog",
+  "student": "Noor Velasco (fictional)",
+  "student_id": "99000107",
+  "web_audit_shape": "paste",
+  "web_paste": {
+    "course_records": [
+      {
+        "code": "ENGL C1000",
+        "grade": "B+",
+        "term": "2024 Fall Foothill",
+        "title": "COLLEGE COMPOSITION",
+        "units": "5"
+      },
+      {
+        "code": "COMM C1000",
+        "grade": "A",
+        "term": "2025 Winter Foothill",
+        "title": "PUBLIC SPEAKING",
+        "units": "5"
+      },
+      {
+        "code": "MDIA F001.",
+        "grade": "A",
+        "term": "2024 Fall Foothill",
+        "title": "INTRODUCTION TO FILM STUDIES",
+        "units": "4"
+      },
+      {
+        "code": "PHIL F004.",
+        "grade": "B",
+        "term": "2025 Winter Foothill",
+        "title": "INTRODUCTION TO ETHICS",
+        "units": "4"
+      },
+      {
+        "code": "BIOL F014.",
+        "grade": "IP",
+        "term": "2025 Spring Foothill",
+        "title": "LIFE IN THE COASTAL ZONE",
+        "units": "(5)"
+      },
+      {
+        "code": "ETHN F003.",
+        "grade": "A-",
+        "term": "2024 Fall Foothill",
+        "title": "CHICANX LATINX STUDIES",
+        "units": "4"
+      },
+      {
+        "code": "MDIA F001.",
+        "grade": "A",
+        "term": "2024 Fall Foothill",
+        "title": "INTRODUCTION TO FILM STUDIES",
+        "units": "4"
+      },
+      {
+        "code": "MDIA F002A",
+        "grade": "B+",
+        "term": "2025 Winter Foothill",
+        "title": "FILM HISTORY I",
+        "units": "4"
+      },
+      {
+        "code": "MDIA F011.",
+        "grade": "IP",
+        "term": "2025 Spring Foothill",
+        "title": "SOUND DESIGN FOR SCREEN MEDIA",
+        "units": "(4)"
+      },
+      {
+        "code": "BIOL F014.",
+        "grade": "IP",
+        "term": "2025 Spring Foothill",
+        "title": "LIFE IN THE COASTAL ZONE",
+        "units": "(5)"
+      },
+      {
+        "code": "MDIA F001.",
+        "grade": "A",
+        "term": "2024 Fall Foothill",
+        "title": "INTRODUCTION TO FILM STUDIES",
+        "units": "4"
+      },
+      {
+        "code": "ETHN F003.",
+        "grade": "A-",
+        "term": "2024 Fall Foothill",
+        "title": "CHICANX LATINX STUDIES",
+        "units": "4"
+      },
+      {
+        "code": "MDIA F002A",
+        "grade": "B+",
+        "term": "2025 Winter Foothill",
+        "title": "FILM HISTORY I",
+        "units": "4"
+      },
+      {
+        "code": "PHIL F004.",
+        "grade": "B",
+        "term": "2025 Winter Foothill",
+        "title": "INTRODUCTION TO ETHICS",
+        "units": "4"
+      }
+    ],
+    "cross_references": [
+      "See AREA 3 - ARTS & HUMANITIES section"
+    ],
+    "heading_repeats": 15,
+    "lines": 282,
+    "note": "what the paste says, recovered from audit-web.txt by the generator's own four-phase classifier; the parser must agree with it",
+    "parser_reads_it": false,
+    "records_cut_short": 0,
+    "requirement_blocks": 27,
+    "still_needed_lists": [
+      "1 Class in ENGL C1001 or C1001H or C1003 or C1003H or PHIL F001.",
+      "1 Class in C_S F018. or MATH F001A or F01AH or F048C or PSYC F007. or STAT C1000",
+      "2 Classes in ANTH F002A or ECON F001A or POLS C1000 or PSYC C1000 or SOC F001.",
+      "1 Class in ASTR F010A or CHEM F001A or GEOG F001. or PHYS F002A",
+      "1 Class in ANTH F001. or BIOL F001A or F010. or F014.",
+      "1 Class in ANTH F001L or BIOL F001A or CHEM F001A",
+      "1 Class in COMM F005.",
+      "1 Class in MDIA F052.",
+      "2 Classes in MDIA F020. or F081B",
+      "1 Class in HUMN F011. or F011H or F012. or F012H or F013. or MDIA F011. or F011H or F012. or F012H or F013. or F002B or F002C or F030. or F031. or F005. or F008A or F008B"
+    ],
+    "tab_headers": 2,
+    "trailing_newline": true,
+    "truncated": false,
+    "unparsed_prose": 1,
+    "why_not": "Ingest.Audit anchors on the printed worksheet's geometry: a block header and its status never share a line there, and a course row is one line with two-space field separators. A web paste has neither."
+  }
+}

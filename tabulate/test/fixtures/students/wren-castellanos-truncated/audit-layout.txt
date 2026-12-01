@@ -1,0 +1,166 @@
+Fictional Degree Works audit for Wren Castellanos (no real student appears in this file).
+Shape: `pdftotext -layout` output of the printed PDF worksheet, i.e. a two-column page where the
+requirement label sits at the left and its "Still needed" list at the right, and a wrapped list
+continues on lines indented past column 40.  Ingest.Audit is written against exactly this shape.
+
+         Foothill - De Anza District                                                                 Castellanos, Wren - 99000108
+
+
+Foothill - De Anza District
+
+                                                                                 Degree progress
+Student name                 Castellanos, Wren
+                                                                                                                            Overall GPA
+Student ID                   99000108
+
+Degree                       AS Transfer Degree - FH
+                                                                                        30%                       27%                       3.50
+Audit date                   10/24/2026 10:34 PM
+                                                                                     Requirements                  Units
+
+
+
+
+Level Foothill Undergraduate Major Film, Television & Electronic Media for Transfer FH College Foothill College
+
+
+
+
+Degree - Associate in Science Transfer                                 INCOMPLETE
+
+Units required: 90      Units applied: 24    Catalog year: 2026-2027          GPA: 3.50
+
+
+
+   Cal-GETC                                           Still needed:      See California GE Transfer Curriculum, FH section
+
+
+   Major Requirements                                 Still needed:      See Film, Television & Electronic Media for Transfer section
+
+
+
+
+AREA 1 - ENGLISH COMMUNICATION                                                 INCOMPLETE
+
+Units required: 12      Units applied: 10    Catalog year: 2026-2027          GPA: 3.50
+
+Unmet conditions for this set of requirements:         12-15 credits are required. You currently have 10, you still need 2 more credits.
+
+
+   English Communication
+
+
+     Area 1B: Critical Thinking-English Composition   Still needed:      4 to 5 Units in ENGL C1003 or C1003H or C1001 or C1001H or PHIL F001.
+
+     Area 1A: English Composition                     ENGL C1000       COLLEGE COMPOSITION                            B+        5     2026        Winter
+                                                                                                                                    Foothill
+
+     Area 1C: Oral Communication                      COMM C1000       PUBLIC SPEAKING                                A-        5     2026        Spring
+                                                                                                                                    Foothill
+
+
+
+
+AREA 2 - MATH CONCEPTS & QUANTITATIVE REASONING                                INCOMPLETE
+
+Units required: 4       Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+  AREA 2 - MATHEMATICAL CONCEPTS &                    Still needed:      1 Class in C_S F018. or MATH F001A or F01AH or F048C or PSYC F007. or
+  QUANTITATIVE REASONING
+                                                                         STAT C1000
+
+
+
+
+AREA 3 - ARTS & HUMANITIES                                                     INCOMPLETE
+
+Units required: 8       Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+   Arts                                               Still needed:      4 Units in ART F001. or F002A or DANC F010. or MDIA F001. or F001H
+
+   Humanities                                         Still needed:      4 Units in ENGL F034C or HUMN F010. or PHIL F001. or F004.
+
+
+
+
+AREA 5 - PHYSICAL & BIOLOGICAL SCIENCES                                        INCOMPLETE
+
+Units required: 9       Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+     Physical Sciences                                Still needed:      1 Class in ASTR F010A or CHEM F001A or GEOG F001. or PHYS F002A
+
+     Biological Sciences                              Still needed:      1 Class in ANTH F001. or BIOL F001A or F010. or F014.
+
+     Science Laboratory Courses                       Still needed:      1 Class in ANTH F001L or BIOL F001A or CHEM F001A
+
+
+
+
+Film, Television & Electronic Media for Transfer     INCOMPLETE
+
+Units required: 29      Units applied: 0     Catalog year: 2026-2027          GPA: 0.00
+
+
+
+
+     Mass Communication                               Still needed:      1 Class in COMM F005.
+
+     Introduction to Film Studies                     Still needed:      1 Class in MDIA F001. or F001H
+
+     Screenwriting for Narrative Media                Still needed:      1 Class in MDIA F052.
+
+     List A: one course from each area                Still needed:      2 Classes in MDIA F081B or F020.
+
+     List B: one course                               Still needed:      1 Class in MDIA F002A or F003.
+
+     List C: one course                               Still needed:      1 Class in MDIA F002B or F002C or F005. or F008A or F008B or F011. or F011H
+                                                                         or F012. or F013. or F030. or F031.
+
+
+
+
+Electives              Units applied: 14           Classes applied: 3
+
+Course                     Title                                                               Grade        Units          Term                                           Repeated
+
+
+ETHN F005.                 ASIAN AMERICAN STUDIES                                              A            4              2026 Winter Foothill
+
+PSYC C1000                 GENERAL PSYCHOLOGY                                                  B+           5              2026 Winter Foothill
+
+SOC F001.                  INTRODUCTION TO SOCIOLOGY                                           B+           5              2026 Spring Foothill
+
+
+
+
+Not Counted            Units applied: 0            Classes applied: 0
+
+Course                     Title                                                               Grade        Units          Term                                           Repeated
+
+
+
+
+
+In-progress            Units applied: 8            Classes applied: 2
+
+Course                     Title                                                               Grade        Units          Term                                           Repeated
+
+
+ANTH F001.                 PHYSICAL ANTHROPOLOGY                                               IP           4              2026 Fall Foothill
+
+MDIA F002A                 FILM HISTORY I                                                      IP           4              2026 Fall Foothill
+
+
+
+
+Legend
+           Complete                                                                                            Not complete
+
+Disclaimer
+This fictional audit exists only so the parser has something to read in the test suite.

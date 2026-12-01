@@ -1,0 +1,10 @@
+<?xml version='1.0' ?>
+<ColTrn:CollegeTranscript xmlns:ColTrn="urn:org:pesc:message:CollegeTranscript:v1.8.0">
+  <TransmissionData>
+    <Source><Organization><OrganizationName>University of California, Santa Cruz (fictional student Noor Velasco)</OrganizationName></Organization></Source>
+  </TransmissionData>
+  <Student>
+    <AcademicRecord>
+    </AcademicRecord>
+  </Student>
+</ColTrn:CollegeTranscript>

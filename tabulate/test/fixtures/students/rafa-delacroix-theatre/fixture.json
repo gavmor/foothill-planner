@@ -50,5 +50,6 @@
   "program_file": "data/programs/theatre-arts-ast.json",
   "program_source": "data/programs/theatre-arts-ast.json, hand-authored for this fixture; the same major also appears as group=\"theatre\" slots in requirements.json, so the two paths can be compared",
   "student": "Rafa Delacroix (fictional)",
-  "student_id": "99000103"
+  "student_id": "99000103",
+  "web_audit_shape": "cells"
 }
