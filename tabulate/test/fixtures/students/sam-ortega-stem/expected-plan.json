@@ -1,0 +1,572 @@
+{
+  "courses_that_must_appear": {
+    "chem1a": "CHEM 1A",
+    "chem1b": "CHEM 1B",
+    "engr10": "ENGR 10",
+    "math1c": "MATH 1C",
+    "math1d": "MATH 1D",
+    "math2a": "MATH 2A",
+    "phys4a": "PHYS 4A",
+    "phys4b": "PHYS 4B",
+    "phys4c": "PHYS 4C"
+  },
+  "derived_from": [
+    "data/programs/engineering.json (the major's slots and counts)",
+    "the Cal-GETC slots in requirements.json (what the audit still lists as needed)",
+    "data/schedule-*.json (which of a slot's courses are offered, their units and prerequisites)",
+    "Capacity.estimateCapacity over foothill.pesc.xml (the per-term unit cap)"
+  ],
+  "edge_cases": [
+    "a long prerequisite chain: MATH 1A -> 1B -> 1C -> 1D and 2A, with PHYS 4C gated on MATH 1C",
+    "6-unit physics classes against a 14-unit cap, so at most two major classes a quarter",
+    "the degree's 90 units are not the binding constraint: the slots and the chain are",
+    "CHEM 1A's prerequisite is a placement test, which is Prereq.PrCheck, not PrOK"
+  ],
+  "fixture": "sam-ortega-stem",
+  "held": [
+    "ANTH 1",
+    "BIOL 10",
+    "COMM C1000",
+    "ENGL C1000",
+    "ETHN 1",
+    "MATH 48B",
+    "MATH 48C",
+    "PHIL 4"
+  ],
+  "not_derived_from": "the planner's current output; nothing here was read back off a run",
+  "notes": [
+    "MATH 48C is already held, so the calculus chain can start in the first planned quarter.",
+    "MDIA 1 fills Area 3 Arts; it is the only 4-unit option offered in every snapshot.",
+    "SOC 1 and ANTH 2A fill Area 4, which needs two different subjects.",
+    "ANTH 1L fills the Area 5 lab for 1 unit; CHEM 1A would fill both 5-phys and 5-lab, which Planner.allowed permits because a lab slot is exempt from the one-slot-per-class rule."
+  ],
+  "prerequisite_order_required": [
+    {
+      "after": "MATH 1A",
+      "before": "MATH 48C"
+    },
+    {
+      "after": "MATH 1B",
+      "before": "MATH 1A"
+    },
+    {
+      "after": "MATH 1C",
+      "before": "MATH 1B"
+    },
+    {
+      "after": "MATH 1D",
+      "before": "MATH 1C"
+    },
+    {
+      "after": "MATH 2A",
+      "before": "MATH 1C"
+    },
+    {
+      "after": "PHYS 4B",
+      "before": "PHYS 4A"
+    },
+    {
+      "after": "PHYS 4C",
+      "before": "PHYS 4A"
+    },
+    {
+      "after": "PHYS 4C",
+      "before": "MATH 1C"
+    },
+    {
+      "after": "CHEM 1B",
+      "before": "CHEM 1A"
+    },
+    {
+      "after": "ENGR 11",
+      "before": "MATH 1B"
+    },
+    {
+      "after": "ENGR 35",
+      "before": "PHYS 4A"
+    },
+    {
+      "after": "ENGR 6",
+      "before": "MATH 48C"
+    }
+  ],
+  "program": "engineering",
+  "program_file": "data/programs/engineering.json",
+  "slots_already_satisfied": {
+    "1A": [
+      "ENGL C1000"
+    ],
+    "2": [
+      "MATH 48C"
+    ],
+    "3-hum": [
+      "PHIL 4"
+    ],
+    "5-bio": [
+      "ANTH 1",
+      "BIOL 10"
+    ],
+    "6": [
+      "ETHN 1"
+    ]
+  },
+  "slots_open": [
+    {
+      "codes": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "writing",
+      "id": "1B",
+      "label": "Area 1B: Critical Thinking-English Composition",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGL C1001",
+        "ENGL C1001H",
+        "ENGL C1003",
+        "ENGL C1003H",
+        "PHIL 1"
+      ]
+    },
+    {
+      "codes": [
+        "ART 1",
+        "ART 2A",
+        "DANC 10",
+        "MDIA 1",
+        "MDIA 1H"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "3-arts",
+      "label": "Area 3: Arts",
+      "never_offered_in_horizon": [
+        "MDIA 1H"
+      ],
+      "offered_in_horizon": [
+        "ART 1",
+        "ART 2A",
+        "DANC 10",
+        "MDIA 1"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 2A",
+        "ECON 1A",
+        "POLS C1000",
+        "PSYC C1000",
+        "SOC 1"
+      ],
+      "count": 2,
+      "distinct_subjects": true,
+      "group": "ge",
+      "id": "4",
+      "label": "Area 4: Social & Behavioral Sciences (2 disciplines)",
+      "never_offered_in_horizon": [
+        "ECON 1A"
+      ],
+      "offered_in_horizon": [
+        "ANTH 2A",
+        "POLS C1000",
+        "PSYC C1000",
+        "SOC 1"
+      ]
+    },
+    {
+      "codes": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-phys",
+      "label": "Area 5: Physical Sciences",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ASTR 10A",
+        "CHEM 1A",
+        "GEOG 1",
+        "PHYS 2A"
+      ]
+    },
+    {
+      "codes": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "ge",
+      "id": "5-lab",
+      "label": "Area 5: Science Laboratory",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ANTH 1L",
+        "BIOL 1A",
+        "CHEM 1A"
+      ]
+    },
+    {
+      "codes": [
+        "CHEM 1A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "chem1a",
+      "label": "Required: CHEM 1A",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "CHEM 1A"
+      ]
+    },
+    {
+      "codes": [
+        "CHEM 1B"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "chem1b",
+      "label": "Required: CHEM 1B",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "CHEM 1B"
+      ]
+    },
+    {
+      "codes": [
+        "ENGR 10"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "engr10",
+      "label": "Required: ENGR 10",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "ENGR 10"
+      ]
+    },
+    {
+      "codes": [
+        "MATH 1A",
+        "MATH 1AH"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "math1a",
+      "label": "Required: MATH 1A",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "MATH 1A",
+        "MATH 1AH"
+      ]
+    },
+    {
+      "codes": [
+        "MATH 1B",
+        "MATH 1BH"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "math1b",
+      "label": "Required: MATH 1B",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "MATH 1B",
+        "MATH 1BH"
+      ]
+    },
+    {
+      "codes": [
+        "MATH 1C"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "math1c",
+      "label": "Required: MATH 1C",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "MATH 1C"
+      ]
+    },
+    {
+      "codes": [
+        "MATH 1D"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "math1d",
+      "label": "Required: MATH 1D",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "MATH 1D"
+      ]
+    },
+    {
+      "codes": [
+        "MATH 2A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "math2a",
+      "label": "Required: MATH 2A",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "MATH 2A"
+      ]
+    },
+    {
+      "codes": [
+        "PHYS 4A"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "phys4a",
+      "label": "Required: PHYS 4A",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "PHYS 4A"
+      ]
+    },
+    {
+      "codes": [
+        "PHYS 4B"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "phys4b",
+      "label": "Required: PHYS 4B",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "PHYS 4B"
+      ]
+    },
+    {
+      "codes": [
+        "PHYS 4C"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "phys4c",
+      "label": "Required: PHYS 4C",
+      "never_offered_in_horizon": [],
+      "offered_in_horizon": [
+        "PHYS 4C"
+      ]
+    },
+    {
+      "codes": [
+        "BIOL 28",
+        "C S 10",
+        "C S 1A",
+        "C S 2A",
+        "C S 3A",
+        "ENGR 11",
+        "ENGR 28",
+        "ENGR 35",
+        "ENGR 37",
+        "ENGR 45",
+        "ENGR 47",
+        "ENGR 6",
+        "ENGR 61A",
+        "ENGR 61B",
+        "MATH 2B",
+        "PHYS 4D"
+      ],
+      "count": 3,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-1",
+      "label": "Select 15 units from the following:",
+      "never_offered_in_horizon": [
+        "BIOL 28",
+        "ENGR 28"
+      ],
+      "offered_in_horizon": [
+        "C S 10",
+        "C S 1A",
+        "C S 2A",
+        "C S 3A",
+        "ENGR 11",
+        "ENGR 35",
+        "ENGR 37",
+        "ENGR 45",
+        "ENGR 47",
+        "ENGR 6",
+        "ENGR 61A",
+        "ENGR 61B",
+        "MATH 2B",
+        "PHYS 4D"
+      ]
+    }
+  ],
+  "slots_unfillable_in_horizon": [],
+  "units": {
+    "cap_basis": "heaviest quarter that went well: Fall 2024, Winter 2025, Spring 2025",
+    "cap_per_term": 14.0,
+    "degree_units": 90,
+    "earned": 37.0,
+    "min_terms_by_units": 4,
+    "remaining": 53.0
+  },
+  "witness_plan": {
+    "slots_still_open_after": [],
+    "terms": [
+      {
+        "courses": [
+          {
+            "code": "MATH 1A",
+            "units": 5.0
+          },
+          {
+            "code": "PHYS 4A",
+            "units": 6.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2027",
+        "units": 11.0
+      },
+      {
+        "courses": [
+          {
+            "code": "MATH 1B",
+            "units": 5.0
+          },
+          {
+            "code": "ENGL C1001",
+            "units": 5.0
+          }
+        ],
+        "schedule": "data/schedule-2027S.json",
+        "term": "Spring 2027",
+        "units": 10.0
+      },
+      {
+        "courses": [
+          {
+            "code": "MATH 1C",
+            "units": 5.0
+          },
+          {
+            "code": "CHEM 1A",
+            "units": 5.0
+          }
+        ],
+        "schedule": "data/schedule-2025F.json",
+        "term": "Fall 2027",
+        "units": 10.0
+      },
+      {
+        "courses": [
+          {
+            "code": "MATH 1D",
+            "units": 5.0
+          },
+          {
+            "code": "PHYS 4B",
+            "units": 6.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2028",
+        "units": 11.0
+      },
+      {
+        "courses": [
+          {
+            "code": "MATH 2A",
+            "units": 5.0
+          },
+          {
+            "code": "PHYS 4C",
+            "units": 6.0
+          }
+        ],
+        "schedule": "data/schedule-2027S.json",
+        "term": "Spring 2028",
+        "units": 11.0
+      },
+      {
+        "courses": [
+          {
+            "code": "CHEM 1B",
+            "units": 5.0
+          },
+          {
+            "code": "ENGR 10",
+            "units": 5.0
+          },
+          {
+            "code": "MDIA 1",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2025F.json",
+        "term": "Fall 2028",
+        "units": 14.0
+      },
+      {
+        "courses": [
+          {
+            "code": "ENGR 11",
+            "units": 5.0
+          },
+          {
+            "code": "SOC 1",
+            "units": 5.0
+          },
+          {
+            "code": "ANTH 1L",
+            "units": 1.0
+          }
+        ],
+        "schedule": "data/schedule-2027W.json",
+        "term": "Winter 2029",
+        "units": 11.0
+      },
+      {
+        "courses": [
+          {
+            "code": "ENGR 35",
+            "units": 5.0
+          },
+          {
+            "code": "ANTH 2A",
+            "units": 4.0
+          },
+          {
+            "code": "ENGR 6",
+            "units": 4.0
+          }
+        ],
+        "schedule": "data/schedule-2027S.json",
+        "term": "Spring 2029",
+        "units": 13.0
+      }
+    ],
+    "total_planned_units": 91.0,
+    "what_it_is": "one assignment of courses to quarters that satisfies every rule above: each course offered that quarter, no quarter over the cap, every prerequisite held or taken strictly earlier. The planner may choose a different assignment; the invariants above are what must hold."
+  }
+}

@@ -1,0 +1,46 @@
+<?xml version='1.0' ?>
+<ColTrn:CollegeTranscript xmlns:ColTrn="urn:org:pesc:message:CollegeTranscript:v1.8.0">
+  <TransmissionData>
+    <Source><Organization><OrganizationName>Foothill College (fictional student Terrence Ngo)</OrganizationName></Organization></Source>
+  </TransmissionData>
+  <Student>
+    <AcademicRecord>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Fall 2024</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>ENGL</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>COLLEGE COMPOSITION</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>MDIA</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>INTRODUCTION TO FILM STUDIES</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>ETHN</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>INTRODUCTION TO ETHNIC STUDIES</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Winter 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>ENGL</CourseSubjectAbbreviation><CourseNumber>C1001</CourseNumber><CourseTitle>CRITICAL THINKING & WRITING</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>COMM</CourseSubjectAbbreviation><CourseNumber>5</CourseNumber><CourseTitle>MASS COMMUNICATION</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>COMM</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>PUBLIC SPEAKING</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Spring 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>MATH</CourseSubjectAbbreviation><CourseNumber>48C</CourseNumber><CourseTitle>PRECALCULUS III</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>PSYC</CourseSubjectAbbreviation><CourseNumber>C1000</CourseNumber><CourseTitle>GENERAL PSYCHOLOGY</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>SOC</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>INTRODUCTION TO SOCIOLOGY</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Fall 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>MDIA</CourseSubjectAbbreviation><CourseNumber>52</CourseNumber><CourseTitle>SCREENWRITING FOR NARRATIVE MEDIA</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>MDIA</CourseSubjectAbbreviation><CourseNumber>20</CourseNumber><CourseTitle>DIGITAL VIDEO PRODUCTION</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>GEOG</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>PHYSICAL GEOGRAPHY</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Winter 2026</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>MDIA</CourseSubjectAbbreviation><CourseNumber>81B</CourseNumber><CourseTitle>MEDIA FIELD PRODUCTION</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>MDIA</CourseSubjectAbbreviation><CourseNumber>2A</CourseNumber><CourseTitle>FILM HISTORY I</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>BIOL</CourseSubjectAbbreviation><CourseNumber>10</CourseNumber><CourseTitle>INTRODUCTION TO BIOLOGY</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Spring 2026</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>HUMN</CourseSubjectAbbreviation><CourseNumber>10</CourseNumber><CourseTitle>WORLD MYTHOLOGY</CourseTitle></Course>
+        <Course><CourseCreditValue>1</CourseCreditValue><CourseCreditEarned>1</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>ANTH</CourseSubjectAbbreviation><CourseNumber>1L</CourseNumber><CourseTitle>PHYSICAL ANTHROPOLOGY LAB</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>CHEM</CourseSubjectAbbreviation><CourseNumber>1A</CourseNumber><CourseTitle>GENERAL CHEMISTRY</CourseTitle></Course>
+      </AcademicSession>
+    </AcademicRecord>
+  </Student>
+</ColTrn:CollegeTranscript>

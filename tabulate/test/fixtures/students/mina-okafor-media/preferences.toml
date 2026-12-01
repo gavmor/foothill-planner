@@ -1,0 +1,12 @@
+# A fictional student's planning preferences, for the tests.
+# No max_units_per_term: the cap comes from the record (Capacity.estimateCapacity).
+unit_cost = 0.01
+course_cost = 0.01
+double_count_ge_and_major = true
+
+[weights]
+writing = 20
+math = 20
+major = 6
+theatre = 6
+ge = 2

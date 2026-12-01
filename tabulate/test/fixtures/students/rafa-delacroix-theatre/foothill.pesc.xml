@@ -1,0 +1,26 @@
+<?xml version='1.0' ?>
+<ColTrn:CollegeTranscript xmlns:ColTrn="urn:org:pesc:message:CollegeTranscript:v1.8.0">
+  <TransmissionData>
+    <Source><Organization><OrganizationName>Foothill College (fictional student Rafa Delacroix)</OrganizationName></Organization></Source>
+  </TransmissionData>
+  <Student>
+    <AcademicRecord>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Fall 2024</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A-</CourseAcademicGrade><CourseSubjectAbbreviation>COMM</CourseSubjectAbbreviation><CourseNumber>4</CourseNumber><CourseTitle>GROUP DISCUSSION</CourseTitle></Course>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>MATH</CourseSubjectAbbreviation><CourseNumber>48A</CourseNumber><CourseTitle>PRECALCULUS I</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>ART</CourseSubjectAbbreviation><CourseNumber>4A</CourseNumber><CourseTitle>ART HISTORY: PREHISTORIC TO GOTHIC</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Winter 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>5</CourseCreditValue><CourseCreditEarned>5</CourseCreditEarned><CourseAcademicGrade>A</CourseAcademicGrade><CourseSubjectAbbreviation>MATH</CourseSubjectAbbreviation><CourseNumber>48B</CourseNumber><CourseTitle>PRECALCULUS II</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>B+</CourseAcademicGrade><CourseSubjectAbbreviation>ART</CourseSubjectAbbreviation><CourseNumber>4B</CourseNumber><CourseTitle>ART HISTORY: RENAISSANCE TO MODERN</CourseTitle></Course>
+      </AcademicSession>
+      <AcademicSession>
+        <AcademicSessionDetail><SessionName>Spring 2025</SessionName></AcademicSessionDetail>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>0</CourseCreditEarned><CourseAcademicGrade>W</CourseAcademicGrade><CourseSubjectAbbreviation>THTR</CourseSubjectAbbreviation><CourseNumber>1</CourseNumber><CourseTitle>INTRODUCTION TO THEATRE</CourseTitle></Course>
+        <Course><CourseCreditValue>4</CourseCreditValue><CourseCreditEarned>4</CourseCreditEarned><CourseAcademicGrade>B</CourseAcademicGrade><CourseSubjectAbbreviation>ART</CourseSubjectAbbreviation><CourseNumber>4D</CourseNumber><CourseTitle>ART HISTORY: ARTS OF ASIA</CourseTitle></Course>
+      </AcademicSession>
+    </AcademicRecord>
+  </Student>
+</ColTrn:CollegeTranscript>

@@ -1,0 +1,186 @@
+{
+ "audit_date": "10/24/2026",
+ "slots": [
+  {
+   "codes": [
+    "ENGL C1000",
+    "ENGL C1000H",
+    "ESLL 26"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "writing",
+   "id": "1A",
+   "label": "Area 1A: English Composition"
+  },
+  {
+   "codes": [
+    "ENGL C1001",
+    "ENGL C1001H",
+    "ENGL C1003",
+    "ENGL C1003H",
+    "PHIL 1"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "writing",
+   "id": "1B",
+   "label": "Area 1B: Critical Thinking-English Composition"
+  },
+  {
+   "codes": [
+    "C S 18",
+    "MATH 1A",
+    "MATH 1AH",
+    "MATH 48C",
+    "PSYC 7",
+    "STAT C1000"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "math",
+   "id": "2",
+   "label": "Area 2: Math Concepts & Quantitative Reasoning"
+  },
+  {
+   "codes": [
+    "ART 1",
+    "ART 2A",
+    "DANC 10",
+    "MDIA 1",
+    "MDIA 1H"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "ge",
+   "id": "3-arts",
+   "label": "Area 3: Arts"
+  },
+  {
+   "codes": [
+    "ENGL 34C",
+    "HUMN 10",
+    "PHIL 1",
+    "PHIL 4"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "ge",
+   "id": "3-hum",
+   "label": "Area 3: Humanities"
+  },
+  {
+   "codes": [
+    "ANTH 2A",
+    "ECON 1A",
+    "POLS C1000",
+    "PSYC C1000",
+    "SOC 1"
+   ],
+   "count": 2,
+   "distinct_subjects": true,
+   "group": "ge",
+   "id": "4",
+   "label": "Area 4: Social & Behavioral Sciences (2 disciplines)"
+  },
+  {
+   "codes": [
+    "ASTR 10A",
+    "CHEM 1A",
+    "GEOG 1",
+    "PHYS 2A"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "ge",
+   "id": "5-phys",
+   "label": "Area 5: Physical Sciences"
+  },
+  {
+   "codes": [
+    "ANTH 1",
+    "BIOL 1A",
+    "BIOL 10",
+    "BIOL 14"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "ge",
+   "id": "5-bio",
+   "label": "Area 5: Biological Sciences"
+  },
+  {
+   "codes": [
+    "ANTH 1L",
+    "BIOL 1A",
+    "CHEM 1A"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "ge",
+   "id": "5-lab",
+   "label": "Area 5: Science Laboratory"
+  },
+  {
+   "codes": [
+    "ETHN 1",
+    "ETHN 2",
+    "ETHN 3",
+    "ETHN 4",
+    "ETHN 5"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "ge",
+   "id": "6",
+   "label": "Area 6: Ethnic Studies"
+  },
+  {
+   "codes": [
+    "THTR 1",
+    "THTR 2A"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "theatre",
+   "id": "major-intro",
+   "label": "Major: Intro to Theatre/Dramatic Lit"
+  },
+  {
+   "codes": [
+    "THTR 20A"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "theatre",
+   "id": "major-acting",
+   "label": "Major: Acting I"
+  },
+  {
+   "codes": [
+    "THTR 45A",
+    "THTR 47A",
+    "THTR 49A"
+   ],
+   "count": 1,
+   "distinct_subjects": false,
+   "group": "theatre",
+   "id": "major-prod",
+   "label": "Major: Performance/Technical Theatre Production"
+  },
+  {
+   "codes": [
+    "THTR 20B",
+    "THTR 21A",
+    "THTR 25",
+    "THTR 27",
+    "THTR 40A"
+   ],
+   "count": 4,
+   "distinct_subjects": false,
+   "group": "theatre",
+   "id": "major-support",
+   "label": "Major: Support Courses (16-18 units)"
+  }
+ ]
+}

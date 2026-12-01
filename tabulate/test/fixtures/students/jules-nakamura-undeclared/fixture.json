@@ -1,0 +1,52 @@
+{
+  "degree": "AA Transfer Degree - FH",
+  "edge_cases": [
+    "no major at all: the program contributes zero slots, so only the Cal-GETC pattern and the degree's 90 units remain. Nothing in the planner may assume a major exists",
+    "a 10-unit cap, the lowest of any fixture, because the record's best quarter was 10 units",
+    "exactly two quarters went well, the minimum Capacity.defaultRules will state a cap from",
+    "Area 4 needs two classes from two different subjects, with none held yet",
+    "CHEM 1A fills Area 5 Physical Sciences and the Area 5 lab at once"
+  ],
+  "fictional": true,
+  "files": {
+    "assumptions": "ucsc-assumptions.toml",
+    "audit_layout": "audit-layout.txt",
+    "audit_web": "audit-web.txt",
+    "expected_plan": "expected-plan.json",
+    "foothill_transcript": "foothill.pesc.xml",
+    "preferences": "preferences.toml",
+    "requirements": "requirements.json",
+    "ucsc_transcript": "ucsc.pesc.xml"
+  },
+  "fixture": "jules-nakamura-undeclared",
+  "horizon": [
+    "Winter 2027",
+    "Spring 2027",
+    "Fall 2027",
+    "Winter 2028",
+    "Spring 2028",
+    "Fall 2028",
+    "Winter 2029",
+    "Spring 2029"
+  ],
+  "ingest_audit_today": {
+    "audit-layout.txt": {
+      "foothillDoc": "builds a PESC document, one session per quarter",
+      "parseRows": "4 rows",
+      "reconcile": "clean: block unit totals, class counts, total units applied and Area 1 GPA all match",
+      "requirementSlots": "refused: slot 6: label not found (this student has already met that requirement, so the audit does not print its label)"
+    },
+    "audit-web.txt": {
+      "parseRows": "0 rows: one cell per line, so there are no two-space field separators",
+      "reconcile": "nothing to reconcile",
+      "requirementSlots": "refused: no 'AREA 1 - ENGLISH COMMUNICATION  INCOMPLETE' header (no block header and status share a line in the web shape)"
+    },
+    "note": "observed by running this commit's Ingest.Audit over these files; 'refused' records a limitation of the parser, not of the fixture"
+  },
+  "major_title": "Undeclared",
+  "program": "undeclared-ge-only",
+  "program_file": "data/programs/undeclared-ge-only.json",
+  "program_source": "data/programs/undeclared-ge-only.json, hand-authored: a program with no slots at all",
+  "student": "Jules Nakamura (fictional)",
+  "student_id": "99000104"
+}
