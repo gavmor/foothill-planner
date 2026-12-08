@@ -1,6 +1,8 @@
 module PlannerSpec (plannerTests) where
 
 import TestPaths (foothillXml, ucscXml, privateDir, realCase)
+import Data.Aeson (eitherDecode)
+import qualified Data.ByteString.Lazy.Char8 as BL
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Test.Tasty (TestTree, testGroup)
@@ -19,7 +21,7 @@ section :: String -> String -> [Meeting] -> Section
 section name dates ms = Section name "0" "Open" "" "In-person" (parseDates dates) ms
 
 offering :: String -> Rational -> String -> [Section] -> Offering
-offering i u pre ss = Offering i i u pre "" "" ss
+offering i u pre ss = Offering i i u "" "" pre "" "" ss
 
 prefs :: Prefs
 prefs = Prefs 12 [("math", 20), ("writing", 20), ("ge", 2)] 0.01 0.01 [] True True
@@ -57,6 +59,25 @@ plannerTests = testGroup "schedule logic"
       , testCase "units parse" $ do
           assertEqual "4" 4 (parseUnits "4 units")
           assertEqual "4.5" (9 / 2) (parseUnits "4.5 units")
+      , testCase "decoding keeps room, raw units and transferability without changing timing" $ do
+          let json = BL.pack $ concat
+                [ "{\"id\":\"ACTG 1A\",\"units\":\"0 units\",\"transferability\":\"None\",\"sections\":[{"
+                , "\"crn\":\"31168\",\"dates\":\"1/4/2027 - 3/26/2027\",\"modality\":\"IN-PERSON some wkly online\","
+                , "\"meetings\":[{\"type\":\"Lecture\",\"room\":\"5613\",\"when\":\"TTh 10:00 AM-11:50 AM\"},"
+                , "{\"type\":\"Lecture\",\"room\":\"Online\",\"when\":\"TBA TBA\"}]}]}" ]
+          case eitherDecode json :: Either String Offering of
+            Left e -> assertBool ("decode: " ++ e) False
+            Right o -> do
+              assertEqual "units text" "0 units" (ofUnitsRaw o)
+              assertEqual "units" 0 (ofUnits o)
+              assertEqual "transferability" "None" (ofTransferability o)
+              let sec = head (ofSections o)
+                  noRooms = sec { secMeetings = [m { mRoom = "" } | m <- secMeetings sec] }
+              assertEqual "one section" 1 (length (ofSections o))
+              assertEqual "rooms" ["5613", "Online"] (map mRoom (secMeetings sec))
+              assertEqual "timed meeting" (parseMeetingInRoom "5613" "Lecture" "TTh 10:00 AM-11:50 AM") (head (secMeetings sec))
+              assertEqual "same timing as without rooms" (sectionTime noRooms) (sectionTime sec)
+              assertBool "same overlap as without rooms" (sectionsConflict sec noRooms)
       ]
   , testGroup "prerequisites"
       [ testCase "codes, including a bare number after 'or'" $ do

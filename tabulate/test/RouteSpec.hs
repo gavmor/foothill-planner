@@ -16,7 +16,7 @@ import Transcript (allCourses, cEarned)
 
 -- A course with a prerequisite string and nothing else.
 course :: String -> String -> Offering
-course i prereq = Offering i i 4 prereq "" "" []
+course i prereq = Offering i i 4 "4 units" "" prereq "" "" []
 
 catalog :: M.Map String Offering
 catalog = M.fromList [(ofId o, o) | o <- [a, b, c, d, e, f, h, i, j, k]]

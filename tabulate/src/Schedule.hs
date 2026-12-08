@@ -7,6 +7,7 @@ module Schedule
   , Offering (..)
   , loadSchedule
   , parseMeeting
+  , parseMeetingInRoom
   , parseUnits
   , parseDates
   , TimePattern (..)
@@ -28,6 +29,7 @@ data Day = Mon | Tue | Wed | Thu | Fri | Sat | Sun deriving (Eq, Ord, Show, Enum
 
 data Meeting = Meeting
   { mType :: String
+  , mRoom :: String             -- raw "room" ("Online", "5613", ...); "" when absent
   , mDays :: [Day]
   , mTime :: Maybe (Int, Int)   -- minutes since midnight, start/end
   , mRaw  :: String
@@ -44,13 +46,15 @@ data Section = Section
   } deriving (Eq, Show)
 
 data Offering = Offering
-  { ofId       :: String
-  , ofTitle    :: String
-  , ofUnits    :: Rational
-  , ofPrereq   :: String
-  , ofCoreq    :: String
-  , ofAdvisory :: String
-  , ofSections :: [Section]
+  { ofId              :: String
+  , ofTitle           :: String
+  , ofUnits           :: Rational
+  , ofUnitsRaw        :: String   -- raw "units" text, so "0 units" differs from a parse failure
+  , ofTransferability :: String   -- raw "transferability" ("Both", "CSU", "None", "Pending", "")
+  , ofPrereq          :: String
+  , ofCoreq           :: String
+  , ofAdvisory        :: String
+  , ofSections        :: [Section]
   } deriving (Eq, Show)
 
 newtype Snapshot = Snapshot [Offering]
@@ -63,11 +67,12 @@ instance FromJSON Offering where
     i <- o .: "id"
     t <- o .:? "title" .!= ""
     u <- o .:? "units" .!= ""
+    tr <- o .:? "transferability" .!= ""
     p <- o .:? "prerequisite" .!= ""
     co <- o .:? "corequisite" .!= ""
     a <- o .:? "advisory" .!= ""
     s <- o .: "sections"
-    pure (Offering i t (parseUnits u) p co a s)
+    pure (Offering i t (parseUnits u) u tr p co a s)
 
 instance FromJSON Section where
   parseJSON = withObject "section" $ \o -> do
@@ -83,8 +88,9 @@ instance FromJSON Section where
 instance FromJSON Meeting where
   parseJSON = withObject "meeting" $ \o -> do
     ty <- o .:? "type" .!= ""
+    rm <- o .:? "room" .!= ""
     w <- o .:? "when" .!= ""
-    pure (parseMeeting ty w)
+    pure (parseMeetingInRoom rm ty w)
 
 loadSchedule :: FilePath -> IO [Offering]
 loadSchedule f = do
@@ -125,9 +131,13 @@ parseDaysStr ('U' : r) = Sun : parseDaysStr r
 parseDaysStr (_ : r) = parseDaysStr r
 parseDaysStr [] = []
 
--- | "TTh 10:00 AM-12:15 PM", "W 10:00 AM-11:15 AM", "TBA TBA", "ThF TBA".
+-- | "TTh 10:00 AM-12:15 PM", "W 10:00 AM-11:15 AM", "TBA TBA", "ThF TBA"; no room.
 parseMeeting :: String -> String -> Meeting
-parseMeeting ty raw = Meeting ty days time raw
+parseMeeting = parseMeetingInRoom ""
+
+-- | 'parseMeeting' for a meeting held in the given room.
+parseMeetingInRoom :: String -> String -> String -> Meeting
+parseMeetingInRoom room ty raw = Meeting ty room days time raw
   where
     (dayTok, rest) = break isSpace (dropWhile isSpace raw)
     days = if dayTok == "TBA" then [] else nub (parseDaysStr dayTok)
