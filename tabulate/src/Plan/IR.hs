@@ -101,6 +101,7 @@ data SolveOutcome
   | FeasibleNotProvenOptimal PlanSolution OptimalityBounds   -- ^ stopped early with an incumbent
   | ProvenInfeasible [Text]
   | Unknown Text                                             -- ^ stopped early with no incumbent
+  | SolverFailure Text                                       -- ^ the backend returned a plan the validator rejects
   deriving (Eq, Show)
 
 data SolveResult = SolveResult

@@ -151,14 +151,13 @@ assignSlots prob completed = go (probSlots prob) M.empty M.empty
         eligible = [ c | c <- S.toList (slotCodes s `S.intersection` completed)
                    , not (subjectOf c `S.member` slotExcludedSubjects s)
                    , not (any (\g -> c `S.member` M.findWithDefault S.empty g used) gids) ]
-        grants = [g | g <- probSlotGrants prob, sgSlot g == sid]
         valid sub =
-          maybe True (<= length sub + sum (map sgCount grants)) (slotMinCourses s)
+          maybe True (<= length sub) (slotMinCourses s)
             && (not (slotDistinctSubjects s) || distinct (map subjectOf sub))
             && case slotMinUnits s of
                  Nothing -> True
                  Just need -> case traverse (\c -> M.lookup (sid, c) (probSlotUnits prob)) sub of
                    Nothing -> False
-                   Just us -> sum us + sum [fromMaybe 0 (sgUnits g) | g <- grants] >= need
+                   Just us -> sum us >= need
     distinct xs = S.size (S.fromList xs) == length xs
     firstJust = foldr (\x r -> maybe r Just x) Nothing

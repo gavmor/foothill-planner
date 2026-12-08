@@ -14,7 +14,8 @@ library
   hs-source-dirs:   src
   exposed-modules:  Transcript, Report, Schedule, Requirements, Prereq, Planner, PlanReport, Capacity, Programs,
                     Ingest.Http, Ingest.Html, Ingest.Schedule, Ingest.Catalog, Ingest.Pdf, Ingest.Pesc, Ingest.DegreeWorks, Ingest.Audit, Ingest.Ucsc, Ingest.Tes, Tes, Sankey, SankeySvg, SankeyJson, SankeyPlan, Route, SvgKit, Raster, Brief, BriefSvg, River, RoadPage,
-                    Plan.Facts, Plan.Scenario, Plan.IR, Plan.Validate, Plan.Compile, Plan.Adapt
+                    Plan.Facts, Plan.Scenario, Plan.IR, Plan.Validate, Plan.Compile, Plan.Adapt, Plan.Solve, Plan.Session
+  build-depends:    MIP, scientific
 
 executable tabulate
   import:           shared
@@ -34,15 +35,21 @@ executable ingest
   main-is:          Ingest.hs
   build-depends:    tabulate
 
+executable plan-min
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          PlanMin.hs
+  build-depends:    tabulate
+
 test-suite spec
   import:           shared
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Spec.hs
-  other-modules:    PlannerSpec, IngestSpec, ConfigSpec, TesSpec, SankeySpec, SankeySvgSpec, SankeyPlanSpec, SankeyJsonSpec, RouteSpec, BriefSpec, BriefSvgSpec, RiverSpec, RoadPageSpec, CapacitySpec, TestPaths, PatSpec, CatalogSpec, AuditFormatSpec, AuditWebSpec, InvariantSpec, SlugGuardSpec, PlanOracle, PlanIRSpec, PlanCompileSpec, PlanAdaptSpec
+  other-modules:    PlannerSpec, IngestSpec, ConfigSpec, TesSpec, SankeySpec, SankeySvgSpec, SankeyPlanSpec, SankeyJsonSpec, RouteSpec, BriefSpec, BriefSvgSpec, RiverSpec, RoadPageSpec, CapacitySpec, TestPaths, PatSpec, CatalogSpec, AuditFormatSpec, AuditWebSpec, InvariantSpec, SlugGuardSpec, PlanOracle, PlanIRSpec, PlanCompileSpec, PlanAdaptSpec, PlanSolveSpec, PlanSessionSpec
   -- tests may use head and tail: a crash there is a failing test
   ghc-options:      -Wno-x-partial
-  build-depends:    base, directory, tabulate, tasty, tasty-hunit, vector
+  build-depends:    base, directory, tabulate, tasty, tasty-hunit, vector, MIP, scientific
 
 executable viz
   import:           shared

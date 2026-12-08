@@ -150,11 +150,10 @@ slotErrors prob sol =
       Just cs ->
         let sid = slotId s
             uniq = S.toList (S.fromList cs)
-            grants = [g | g <- probSlotGrants prob, sgSlot g == sid]
-            have = length uniq + sum (map sgCount grants)
+            have = length uniq
             subjects = map subjectOf uniq
             unitLookups = [(c, M.lookup (sid, c) (probSlotUnits prob)) | c <- uniq]
-            haveUnits = sum [u | (_, Just u) <- unitLookups] + sum [fromMaybe 0 (sgUnits g) | g <- grants]
+            haveUnits = sum [u | (_, Just u) <- unitLookups]
         in [SlotCourseRepeated sid c | (i, c) <- zip [0 :: Int ..] cs, c `elem` take i cs]
              ++ [SlotCourseNotCompleted sid c | c <- uniq, not (c `S.member` completed)]
              ++ [SlotCourseIneligible sid c | c <- uniq, not (c `S.member` slotCodes s)]

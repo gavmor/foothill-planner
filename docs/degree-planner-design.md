@@ -314,7 +314,7 @@ Constraints:
 - **Corequisites:** prior-or-concurrent uses $\tau \le t$; same-term uses $x_{b,t} \le \sum_{a} x_{a,t}$.
 - **Enrollment bar** ($b$ barred by $a$): $x_{b,t} \le 1 - H_a - \sum_{\tau \le t} x_{a,\tau}$.
 - **Unit cap:** $\sum_c a_c x_{c,t} + e_t \le \text{cap}_t$.
-- **Slots:** $z_{c,r} \le H_c + \sum_t x_{c,t}$; $\sum_c z_{c,r} + \text{grants}_r \ge$ min courses; $\sum_c q_{r,c} z_{c,r} + \text{grant units}_r \ge$ min units; at most one course per subject in a distinct-subject slot; no excluded subject.
+- **Slots:** $z_{c,r} \le H_c + \sum_t x_{c,t}$; $\sum_c z_{c,r} \ge \text{slotMinCourses}_r$; $\sum_c q_{r,c} z_{c,r} \ge \text{slotMinUnits}_r$; at most one course per subject in a distinct-subject slot; no excluded subject. `compileProblem` applies each slot's grants once, reducing `slotMinCourses`/`slotMinUnits` before the `Problem` exists; the solver, validator and oracle read only those reduced minima, and `probSlotGrants` is provenance.
 - **Mutex group $G$:** $\sum_{r \in G} z_{c,r} \le 1$ for each $c$.
 - **Degree floor:** $\text{earned} + \sum_{c,t} q_c x_{c,t} + \sum_t e_t \ge \text{floor}$.
 - **Completion:** $T_{\text{end}} \ge t \cdot x_{c,t}$ and $T_{\text{end}} \ge t$ whenever $e_t > 0$.
