@@ -25,6 +25,7 @@ import AuditWebSpec (auditWebTests)
 import PlannerSpec (plannerTests)
 import InvariantSpec (invariantTests)
 import SlugGuardSpec (slugGuardTests)
+import PlanIRSpec (planIRTests)
 import Transcript
 
 -- Figures below were read off the UCSC unofficial transcript PDF (printed totals), not derived by this code.
@@ -34,7 +35,7 @@ loadUcsc = do
   either (assertFailure . ("parse: " ++)) pure (parseTranscript src)
 
 main :: IO ()
-main = defaultMain $ testGroup "all" [plannerTests, invariantTests, slugGuardTests, ingestTests, catalogTests, auditFormatTests, auditWebTests, configTests, tesTests, sankeyTests, sankeySvgTests, sankeyJsonTests, private "sankey plan" sankeyPlanTests, private "route" routeTests, private "brief" briefTests, briefSvgTests, riverTests, roadPageTests, private "ucsc transcript" ucscTests, capacityTests, patTests]
+main = defaultMain $ testGroup "all" [plannerTests, invariantTests, slugGuardTests, ingestTests, catalogTests, auditFormatTests, auditWebTests, configTests, tesTests, sankeyTests, sankeySvgTests, sankeyJsonTests, private "sankey plan" sankeyPlanTests, private "route" routeTests, private "brief" briefTests, briefSvgTests, riverTests, roadPageTests, private "ucsc transcript" ucscTests, capacityTests, patTests, planIRTests]
 
 ucscTests :: TestTree
 ucscTests = testGroup "ucsc.pesc.xml"

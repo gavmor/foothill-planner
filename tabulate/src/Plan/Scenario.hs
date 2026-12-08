@@ -1,0 +1,93 @@
+{-# LANGUAGE OverloadedStrings #-}
+-- | Assumptions and policies chosen per planning run (docs/degree-planner-design.md §4).
+module Plan.Scenario
+  ( Scenario (..)
+  , TermCapSource (..), resolveTermCap
+  , TBAPolicy (..), OfferingProjection (..), DoubleCountPolicy (..)
+  , ElectiveReference (..), ElectivePolicy (..)
+  , BareCoreqPolicy (..), ApplicabilityPolicy (..), GradePolicy (..)
+  ) where
+
+import Data.Map.Strict (Map)
+import Data.Ratio (denominator, numerator)
+import Data.Set (Set)
+import Data.Text (Text)
+import qualified Data.Text as T
+
+import qualified Capacity as Cap
+import Plan.Facts
+
+data Scenario = Scenario
+  { scenHorizon :: [(TermId, Season)]
+  , scenHeldCourses :: Map CourseId HeldCourse
+  , scenSlotGrants :: [SlotGrant]
+  , scenQualifyingEarnedUnits :: (HalfUnits, Provenance)
+  , scenDegreeUnitFloor :: Maybe HalfUnits
+  , scenTermCaps :: Map TermId TermCapSource
+  , scenClearedChecks :: Map ClearanceKey Provenance
+  , scenAllowedStatuses :: Set SectionEligibility
+  , scenTBAPolicy :: TBAPolicy
+  , scenOfferingProjection :: OfferingProjection
+  , scenDoubleCount :: DoubleCountPolicy
+  , scenElectives :: ElectivePolicy
+  , scenBareCoreqs :: BareCoreqPolicy
+  , scenApplicability :: ApplicabilityPolicy
+  , scenGradePolicy :: GradePolicy
+  } deriving (Eq, Show)
+
+-- | A unit cap is either stated, or estimated from the student's own record. The estimate is not a college limit.
+data TermCapSource
+  = ExplicitTermCap HalfUnits Provenance
+  | FromCapacityHeuristic Cap.Capacity
+  deriving (Eq, Show)
+
+-- | The cap in half-units, from the exact loads behind the estimate rather than its rounded 'Cap.capUnits'.
+resolveTermCap :: TermCapSource -> Either Text (HalfUnits, Provenance)
+resolveTermCap (ExplicitTermCap u prov) = Right (u, prov)
+resolveTermCap (FromCapacityHeuristic cap) = case (Cap.capUnits cap, Cap.capWell cap) of
+  (Nothing, _) -> Left ("the record gives no capacity estimate: " <> T.pack (Cap.capNote cap))
+  (Just _, []) -> Left "a capacity estimate with no quarters behind it"
+  (Just _, ws)
+    | denominator doubled == 1 ->
+        Right ( HalfUnits (fromInteger (numerator doubled))
+              , FromScenario "capacity-heuristic" ("estimated from the record, not a college limit: " <> T.pack (Cap.capNote cap)) )
+    | otherwise -> Left ("capacity estimate is not a whole number of half-units: " <> T.pack (show heaviest))
+    where
+      heaviest = maximum (map Cap.tlAttempted ws)
+      doubled = heaviest * 2
+
+data TBAPolicy = RejectUnresolvedMeetings | IgnoreUnresolvedMeetingsAsRelaxation
+  deriving (Eq, Ord, Show)
+
+data OfferingProjection = ExactSchedulesOnly | ProjectBySeason (Map Season TermId)
+  deriving (Eq, Show)
+
+data DoubleCountPolicy = DoubleCountPolicy
+  { allowGeAndMajor :: Bool
+  , labExemptSlotIds :: Set SlotId
+  , extraMutexSets :: [Set SlotId]
+  } deriving (Eq, Show)
+
+-- | The elective universe an unnamed-slack relaxation stands in for.
+data ElectiveReference = RefConcretePool (Set CourseId) Provenance | RefAnyNonSlotCourse
+  deriving (Eq, Show)
+
+data ElectivePolicy
+  = NoExtraElectives
+  | ConcreteElectives (Set CourseId) Provenance
+  | RelaxedElectiveSlack ElectiveReference
+  deriving (Eq, Show)
+
+data BareCoreqPolicy = RejectUnverifiedBareCoreq | AssumeSameTerm | AssumePriorOrConcurrent
+  deriving (Eq, Ord, Show)
+
+data ApplicabilityPolicy
+  = FailOnUnknown
+  | ApplicabilityOverrides (Map (CourseId, UnitScope) (HalfUnits, Provenance))
+  deriving (Eq, Show)
+
+data GradePolicy = GradePolicy
+  { countPassCredit :: Bool
+  , countInProgress :: Bool
+  , countDGrades :: Bool
+  } deriving (Eq, Show)
