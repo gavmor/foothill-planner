@@ -4,6 +4,7 @@
 module PlanSessionSpec (planSessionTests) where
 
 import qualified Data.Map.Strict as M
+import Data.List (sort)
 import qualified Data.Set as S
 import qualified Data.Text as T
 import Test.Tasty (TestTree, testGroup)
@@ -340,13 +341,17 @@ listedSlotUnitTests = testGroup "--assume-listed-slot-units"
                assertBool (T.unpack (checkLabel check) ++ " uses " ++ show used)
                  (used `elem` [S.fromList [held1, fut1], S.fromList [held1, fut3]]))
         (sessionChecks result)
+      assertEqual "the tied plans use different figures, and each is attributed on its own"
+        (S.fromList [S.fromList [held1, fut1], S.fromList [held1, fut3]])
+        (S.fromList [S.fromList (map suaCourse (exercisedSlotUnits ambient (checkPlan check))) | check <- sessionChecks result])
       sessionClaim result @?= Just ExactUnderAssumptions
       let summary = planSummary result
           exercisedLines = filter ("  exercised by " `T.isPrefixOf`) (T.lines summary)
       assertBool "claim wording" ("claim: optimal under the stated assumptions" `T.isInfixOf` summary)
       assertBool "ambient figure listed" ("    - slot lst / FUT 4: 10 fixed catalog units" `T.isInfixOf` summary)
-      assertEqual "one exercised line per returned plan" (length (sessionChecks result))
-        (length exercisedLines)
+      let labelsOf l = T.splitOn ", " (fst (T.breakOn ": " (T.drop (T.length "  exercised by ") l)))
+      assertEqual "every returned plan is labelled on exactly one exercised line"
+        (sort (map checkLabel (sessionChecks result))) (sort (concatMap labelsOf exercisedLines))
       assertBool "the unused ambient figure is never reported as exercised" (not (any ("FUT 4" `T.isInfixOf`) exercisedLines))
       assertBool "ties caveat" (("  exercised lists cover the returned plans only; " <> enumerationWarning) `T.isInfixOf` summary)
   , testCase "the grade policy decides whether a held transcript figure or the catalog figure applies" $ do

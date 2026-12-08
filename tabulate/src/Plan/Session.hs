@@ -437,13 +437,18 @@ renderSlotUnitAssumptions result solved = case sessionSlotUnitAssumptions result
     , "  in the model (" <> tshow (length ambient) <> "): each shapes the feasible set the claim covers, "
         <> "whether or not a returned plan assigns it"
     ] ++ map (("    - " <>) . renderSlotUnit) ambient
-      ++ [ "  exercised by " <> checkLabel check <> ": "
-             <> case exercisedSlotUnits ambient (checkPlan check) of
+      ++ [ "  exercised by " <> T.intercalate ", " labels <> ": "
+             <> case used of
                   [] -> "none"
-                  used -> T.intercalate "; " (map renderSlotUnit used)
-         | check <- sessionChecks result ]
+                  _ -> T.intercalate "; " (map renderSlotUnit used)
+         | (used, labels) <- exercisedGroups ambient ]
       ++ [ "  exercised lists cover the returned plans only; " <> enumerationWarning
          | ProvenOptimal _ _ <- [srOutcome solved] ]
+  where
+    -- Plans that use the same figures share a line; every returned plan's label appears exactly once.
+    exercisedGroups ambient =
+      let perPlan = [(exercisedSlotUnits ambient (checkPlan check), checkLabel check) | check <- sessionChecks result]
+      in [(used, [l | (u, l) <- perPlan, u == used]) | used <- nub (map fst perPlan)]
 
 renderSlotUnit :: SlotUnitAssumption -> Text
 renderSlotUnit a =
