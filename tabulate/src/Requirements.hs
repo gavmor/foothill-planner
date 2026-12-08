@@ -11,7 +11,7 @@ module Requirements
   , loadAssumptions
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeFileStrict, object, withObject, (.:), (.:?), (.!=), (.=), Value)
+import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeFileStrict, object, withObject, withScientific, (.:), (.:?), (.!=), (.=), Value)
 import Data.List (intercalate)
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, isJust)
@@ -28,15 +28,19 @@ data Slot = Slot
   , slDistinct  :: Bool       -- count>1 must come from different subjects
   , slCodes     :: [String]
   , slWeight    :: Maybe Double  -- only goal slots carry their own weight
+  , slMinUnits  :: Maybe Rational  -- a unit-denominated choice ("Select 15 units"): the units it needs, exactly;
+                                 -- slCount then still holds the class count the weighted planner reads
   } deriving (Show, Eq)
 
 newtype SlotFile = SlotFile [Slot]
 
--- | The JSON shape the ingesters write (no weight; weights live in preferences).
+-- | The JSON shape the ingesters write (no weight; weights live in preferences). @min_units@ only when set,
+-- as a plain number: the figures are the catalog's own decimals, which a 'Double' prints back exactly.
 toSlotValue :: Slot -> Value
-toSlotValue s = object
+toSlotValue s = object $
   [ "id" .= slId s, "label" .= slLabel s, "group" .= slGroup s, "count" .= slCount s
   , "distinct_subjects" .= slDistinct s, "codes" .= slCodes s ]
+  ++ ["min_units" .= (fromRational u :: Double) | Just u <- [slMinUnits s]]
 
 instance ToJSON Slot where
   toJSON = toSlotValue
@@ -53,6 +57,7 @@ instance FromJSON Slot where
          <*> o .:? "distinct_subjects" .!= False
          <*> o .: "codes"
          <*> o .:? "weight"
+         <*> (traverse (withScientific "min_units" (pure . toRational)) =<< o .:? "min_units")
 
 data Prefs = Prefs
   { pMaxUnits   :: Double
@@ -83,6 +88,7 @@ instance FromValue Slot where
          <*> (fromMaybe False <$> optKey "distinct_subjects")
          <*> reqKey "codes"
          <*> optKey "weight"
+         <*> pure Nothing
 
 data Assumption = Assumption
   { asUcsc       :: String       -- "WRIT 2"

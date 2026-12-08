@@ -28,6 +28,12 @@
 --    Dual enrollment is decided only by the name suffix or a configured high-school room.
 --  * 'SuspectedUnmappedAlias' asks whether an exact snapshot offers the slot code: a historical snapshot can
 --    still list a retired code (2025F lists ECON 1A) and would hide exactly the case it is meant to flag.
+--  * A slot whose JSON sets @min_units@ is unit-based: 'slotMinUnits' is that figure and 'slotMinCourses' is
+--    'Nothing' (its @count@ is only the weighted planner's class estimate). A figure that is not a whole number
+--    of half-units is a 'SlotUnitsNotHalfUnits' diagnostic and the slot stays count-based.
+--    'SuspectedUnitSlotEncodedAsCount' is left for a label that speaks of units with no @min_units@, and
+--    'SuspectedFlattenedMultiAreaSlot' for an \"each area\" label on a slot asking for more than one course:
+--    the catalog ingester writes one count-1 slot per area when it can tell the areas apart.
 module Plan.Adapt
   ( -- * Configuration
     AdaptConfig (..), defaultAdaptConfig
@@ -171,6 +177,7 @@ data AdaptDiagnostic
   | DuplicateSlotId SlotId Provenance
   | UnrecognizedGrade CourseId Text Provenance
   | UnitsNotHalfUnits CourseId Text Rational Provenance             -- ^ which figure, its value
+  | SlotUnitsNotHalfUnits SlotId Rational Provenance                -- ^ a slot's @min_units@
   | SuspectedUnmappedAlias SlotId CourseId CourseId                 -- ^ slot, its unoffered code, the C-numbered course excluding it
   | AliasApplied CourseId CourseId Text Provenance                  -- ^ raw, canonical, note
   deriving (Eq, Show)
@@ -373,17 +380,19 @@ adaptSlots tbl sources = (reverse keptRev, concat (reverse diagsRev))
         grp | R.slGroup s == "major" = Major
             | R.slId s == "5-lab" = LabGE
             | otherwise = GE
+        minUnits = R.slMinUnits s >>= rationalHalfUnits
         slot = RequirementSlot
           { slotId = sid, slotLabel = label, slotGroup = grp
           , slotCodes = S.fromList (map (reAlias tbl) raws)
-          , slotMinCourses = Just (R.slCount s), slotMinUnits = Nothing
+          , slotMinCourses = maybe (Just (R.slCount s)) (const Nothing) minUnits, slotMinUnits = minUnits
           , slotDistinctSubjects = R.slDistinct s, slotExcludedSubjects = S.empty
           , slotProvenance = prov }
         lowerLabel = asciiLower label
         labelWords = map (T.filter isAlpha) (T.words lowerLabel)
         labelDiags =
-          [SuspectedUnitSlotEncodedAsCount sid label | any (`elem` ["unit", "units"]) labelWords]
-            ++ [SuspectedFlattenedMultiAreaSlot sid label | "each area" `T.isInfixOf` lowerLabel]
+          [SlotUnitsNotHalfUnits sid u prov | Just u <- [R.slMinUnits s], isNothing minUnits]
+            ++ [SuspectedUnitSlotEncodedAsCount sid label | isNothing (R.slMinUnits s), any (`elem` ["unit", "units"]) labelWords]
+            ++ [SuspectedFlattenedMultiAreaSlot sid label | R.slCount s > 1, "each area" `T.isInfixOf` lowerLabel]
 
 -- Transcripts --------------------------------------------------------------------------------------------------
 

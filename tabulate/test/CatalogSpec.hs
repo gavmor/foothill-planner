@@ -1,19 +1,23 @@
 {-# LANGUAGE OverloadedStrings #-}
 module CatalogSpec (catalogTests) where
 
-import Data.Aeson (encode, object, (.=))
+import Data.Aeson (eitherDecode, encode, object, (.=))
 import Data.Time (UTCTime (..), fromGregorian, secondsToDiffTime)
 import Test.Tasty (TestTree, testGroup, withResource)
 import Test.Tasty.HUnit (assertEqual, assertFailure, testCase)
 
 import Ingest.Catalog
-  ( Program (..), catalogIndex, declaredTotal, declaredUnits, pageLines, parseCatalog
-  , programDocument, programLines )
+  ( Program (..), catalogIndex, declaredTotal, declaredUnits, isCode, pageRows, parseCatalog
+  , programDocument, programLines, Line (..) )
 import Requirements (Slot (..))
 
 -- Catalog pages saved from catalog.foothill.edu (public course catalog, no student data).
-fixture :: FilePath -> IO [String]
-fixture name = pageLines <$> readFile ("test/fixtures/catalog/" ++ name)
+fixture :: FilePath -> IO [Line]
+fixture name = pageRows <$> readFile ("test/fixtures/catalog/" ++ name)
+
+-- | The fixture's text alone, for the figures the page states in prose.
+texts :: FilePath -> IO [String]
+texts name = map lnText <$> fixture name
 
 parsed :: FilePath -> IO ([Slot], Double, Int)
 parsed name = do
@@ -23,6 +27,20 @@ parsed name = do
 -- | slot id -> (classes needed, codes).
 shape :: [Slot] -> [(String, (Int, [String]))]
 shape ss = [(slId s, (slCount s, slCodes s)) | s <- ss]
+
+-- | Parse lines as the course table that follows a "Course List" caption. An indented line is one the
+-- page printed inside a choice block; a flush one is not.
+table :: [(Bool, String)] -> IO [Slot]
+table ls = either (assertFailure . ("parseCatalog: " ++)) (\(ss, _, _) -> pure ss)
+  (parseCatalog (Line "Course List" False : map (\(ind, t) -> Line t ind) ls))
+
+-- | A flush line.
+f :: String -> (Bool, String)
+f t = (False, t)
+
+-- | A line indented inside a choice block.
+blockLine :: String -> (Bool, String)
+blockLine t = (True, t)
 
 -- Where a page came from and when: provenance the caller supplies, not the page.
 engineeringUrl :: String
@@ -35,7 +53,7 @@ fetchedText :: String
 fetchedText = "2026-11-27T20:25:31+00:00"
 
 -- The Engineering page as `ingestCatalog` sees it: what it would write, without writing it.
-engineeringProgram :: IO (Program, [String])
+engineeringProgram :: IO (Program, [Line])
 engineeringProgram = do
   ls <- fixture "engineering.html"
   pg <- either (assertFailure . ("programDocument: " ++)) pure
@@ -46,19 +64,20 @@ catalogTests :: TestTree
 catalogTests = testGroup "catalog degree pages"
   [ testGroup "Film, Television, and Electronic Media AS-T (the Media degree)"
       [ testCase "the parse accounts for every unit the page declares" $ do
-          ls <- fixture media
+          ls <- texts media
           (_, units, blank) <- parsed media
           assertEqual "declared" (Just 29) (declaredTotal ls)
           assertEqual "declared text" "Major 29" (declaredUnits ls)
           assertEqual "parsed units" 29 units
           assertEqual "slots with no printed unit figure" 0 blank
-      , testCase "three core courses and the three List A/B/C choices, not seventeen requirements" $ do
+      , testCase "three core courses, List A as one slot per area, and the List B/C choices, not seventeen requirements" $ do
           (ss, _, _) <- parsed media
           assertEqual "slots"
             [ ("comm5", (1, ["COMM 5"]))
             , ("mdia1", (1, ["MDIA 1", "MDIA 1H"]))
             , ("mdia52", (1, ["MDIA 52"]))
-            , ("select-1", (2, ["MDIA 20", "MDIA 81B"]))
+            , ("select-1-area-1", (1, ["MDIA 81B"]))
+            , ("select-1-area-2", (1, ["MDIA 20"]))
             , ("select-2", (1, ["MDIA 2A", "MDIA 3"]))
             , ("select-3", (1, [ "HUMN 11", "HUMN 11H", "HUMN 12", "HUMN 12H", "HUMN 13"
                                , "MDIA 11", "MDIA 11H", "MDIA 12", "MDIA 12H", "MDIA 13"
@@ -66,10 +85,12 @@ catalogTests = testGroup "catalog degree pages"
                                , "MDIA 8A", "MDIA 8B" ]))
             ]
             (shape ss)
-      , testCase "a choice block keeps the wording that introduced it" $ do
+          assertEqual "no unit floors: every block counts courses" [] [slId s | s <- ss, slMinUnits s /= Nothing]
+      , testCase "a choice block keeps the wording that introduced it, and an area its own heading" $ do
           (ss, _, _) <- parsed media
           assertEqual "labels"
-            [ "Complete one course from each area of List A:"
+            [ "Complete one course from each area of List A: Area 1: Audio"
+            , "Complete one course from each area of List A: Area 2: Video or Film Production"
             , "And complete one course from List B:"
             , "And complete one course from List C:" ]
             [slLabel s | s <- ss, take 7 (slId s) == "select-"]
@@ -80,8 +101,11 @@ catalogTests = testGroup "catalog degree pages"
           assertEqual "required slots" 11 (length [s | s <- ss, take 7 (slId s) /= "select-"])
           assertEqual "choice slots" [("select-1", 3)] [(slId s, slCount s) | s <- ss, take 7 (slId s) == "select-"]
           assertEqual "MATH 1A keeps its honours alternative" [["MATH 1A", "MATH 1AH"]] [slCodes s | s <- ss, slId s == "math1a"]
+      , testCase "the 15-unit block keeps its 15 units as min_units, beside the class count the planner reads" $ do
+          (ss, _, _) <- parsed engineering
+          assertEqual "choice slots" [("select-1", 3, Just 15)] [(slId s, slCount s, slMinUnits s) | s <- ss, take 7 (slId s) == "select-"]
       , testCase "the parse accounts for every unit the page declares" $ do
-          ls <- fixture engineering
+          ls <- texts engineering
           (_, units, blank) <- parsed engineering
           assertEqual "declared" (Just 73) (declaredTotal ls)
           assertEqual "parsed units" 73 units
@@ -109,13 +133,57 @@ catalogTests = testGroup "catalog degree pages"
             (pg, _) <- res
             assertEqual "check" "parsed units 73 = declared 73" (pgCheck pg)
         ]
+  , testGroup "how a course table becomes slots"
+      [ testCase "Common Course Numbering codes and their honours variants are courses" $ do
+          assertEqual "isCode" [True, True, True, True, False, False]
+            (map isCode ["ENGL C1000", "ECON C2002", "STAT C1000", "PSYC C1000H", "ENGL C", "ENGL CX100"])
+          ss <- table [ f "ENGL C1000", f "ACADEMIC READING AND WRITING", f "5", f "or"
+                      , f "ENGL C1000H", f "ACADEMIC READING AND WRITING - HONORS"
+                      , f "STAT C1000", f "INTRODUCTION TO STATISTICS", f "5" ]
+          assertEqual "slots" [("englc1000", (1, ["ENGL C1000", "ENGL C1000H"])), ("statc1000", (1, ["STAT C1000"]))] (shape ss)
+      , testCase "a block counted in units records them exactly, a range by its lower bound" $ do
+          ss <- table [ f "Select 16-18 units from the following:", f "16-18", blockLine "THTR 20B", blockLine "ACTING", blockLine "THTR 27", blockLine "STAGE COMBAT"
+                      , f "Select 4.5 units from the following:", f "4.5", blockLine "MUS 1", blockLine "MUSIC", blockLine "MUS 2", blockLine "MUSIC AGAIN" ]
+          assertEqual "count and min_units" [("select-1", 4, Just 16), ("select-2", 1, Just (9 / 2))]
+            [(slId s, slCount s, slMinUnits s) | s <- ss]
+      , testCase "a min_units survives the JSON the file holds; a slot without one has no key" $ do
+          let unitSlot = Slot "select-1" "Select 4.5 units from the following:" "major" 1 False ["MUS 1"] Nothing (Just (9 / 2))
+              plain = unitSlot { slMinUnits = Nothing }
+          assertEqual "round trip" (Right [unitSlot, plain]) (eitherDecode (encode [unitSlot, plain]))
+          assertEqual "no key" (encode (object
+            [ "id" .= ("select-1" :: String), "label" .= slLabel plain, "group" .= ("major" :: String), "count" .= (1 :: Int)
+            , "distinct_subjects" .= False, "codes" .= ["MUS 1" :: String] ])) (encode plain)
+      , testCase "courses listed under area headings in an each-area block are one slot per area" $ do
+          ss <- table [ f "Complete one course from each area of List B:", f "8-10"
+                      , f "Area 1: Diversity", blockLine "Any course not used in List A", blockLine "ANTH 4", blockLine "FIRST PEOPLES", blockLine "ETHN 1", blockLine "ETHNIC STUDIES"
+                      , f "Area 2", blockLine "GEOG 2", blockLine "HUMAN GEOGRAPHY", blockLine "or", blockLine "GEOG 10", blockLine "WORLD REGIONAL GEOGRAPHY" ]
+          assertEqual "slots" [("select-1-area-1", (1, ["ANTH 4", "ETHN 1"])), ("select-1-area-2", (1, ["GEOG 10", "GEOG 2"]))] (shape ss)
+      , testCase "an each-area block with a course outside any area stays one slot" $ do
+          ss <- table [ f "Complete one course from each area of List A:", f "8"
+                      , blockLine "MDIA 1", blockLine "FILM", f "Area 1: Audio", blockLine "MDIA 81B", blockLine "SOUND"
+                      , f "Area 2: Video", blockLine "MDIA 20", blockLine "PRODUCTION" ]
+          assertEqual "slots" [("select-1", (2, ["MDIA 1", "MDIA 20", "MDIA 81B"]))] (shape ss)
+      , testCase "a flush course after a block is required again, with its own alternatives" $ do
+          ss <- table [ f "Select two courses from the following:", f "10", blockLine "C S 1A", blockLine "JAVA", blockLine "C S 2A", blockLine "C++"
+                      , f "MATH 1A", f "CALCULUS", f "5", f "or", f "MATH 1AH", f "HONORS CALCULUS I"
+                      , f "PHYS 4A", f "GENERAL PHYSICS (CALCULUS)", f "6" ]
+          assertEqual "slots"
+            [("select-1", (2, ["C S 1A", "C S 2A"])), ("math1a", (1, ["MATH 1A", "MATH 1AH"])), ("phys4a", (1, ["PHYS 4A"]))]
+            (shape ss)
+      , testCase "a footnote figure inside a block is not a printed unit figure and does not end the block" $ do
+          ss <- table [ f "Select eight units from the following:", f "8"
+                      , blockLine "MTEC 49", blockLine "HISTORY OF MUSIC TECHNOLOGY", blockLine "1", blockLine "MTEC 51B", blockLine "STUDIO RECORDING II" ]
+          assertEqual "slots" [("select-1", (2, ["MTEC 49", "MTEC 51B"]))] (shape ss)
+      ]
   , testGroup "a program page that does not parse"
       [ testCase "no course table at all is an error, not an empty program" $
           assertEqual "error" (Left "no 'Course List' table on the page")
-            (fmap pgCheck (programDocument "nope" engineeringUrl fetchedAt ["Degrees & Certificates", "Nothing here"]))
+            (fmap pgCheck (programDocument "nope" engineeringUrl fetchedAt
+              [Line "Degrees & Certificates" False, Line "Nothing here" False]))
       , testCase "a course table with no courses in it is an error too" $
           assertEqual "error" (Left "no course list found")
-            (fmap pgCheck (programDocument "nope" engineeringUrl fetchedAt ["Course List", "Total Units"]))
+            (fmap pgCheck (programDocument "nope" engineeringUrl fetchedAt
+              [Line "Course List" False, Line "Total Units" False]))
       ]
   , withResource (readFile "test/fixtures/catalog/index.html") (const (pure ())) $ \page ->
       testGroup "the index page, as (slug, title) pairs"

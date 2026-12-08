@@ -2,7 +2,7 @@
   "program": "engineering",
   "title": "Engineering",
   "declared_units": "Major 73",
-  "fetched": "2026-12-01T00:27:13+00:00",
+  "fetched": "2026-12-08T19:33:13+00:00",
   "parsed_units": 73,
   "slots": [
     {
@@ -140,7 +140,8 @@
       "distinct_subjects": false,
       "group": "major",
       "id": "select-1",
-      "label": "Select 15 units from the following:"
+      "label": "Select 15 units from the following:",
+      "min_units": 15
     }
   ],
   "source": "https://catalog.foothill.edu/degrees-certificates/engineering/",

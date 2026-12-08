@@ -201,7 +201,7 @@ saysDistinct note = any (`isInfixOf` map toLower note)
 slotFromRow :: [SlotRule] -> (String, String) -> Maybe Slot
 slotFromRow rules (lbl, raw)
   | null codes = Nothing
-  | otherwise = Just (Slot sid slabel sgroup (countFrom body) distinct codes Nothing)
+  | otherwise = Just (Slot sid slabel sgroup (countFrom body) distinct codes Nothing Nothing)
   where
     (body, note) = breakOn "NOTE:" raw
     codes = sort (nub (codesFrom (dropToList body)))

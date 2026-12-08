@@ -383,14 +383,15 @@ Every adapter function returns facts plus `[AdaptDiagnostic]`; nothing is guesse
 
 ### Catalog ingestion
 
-The program files themselves lose structure. Reported from an inspection of `Ingest/Catalog.hs`, to confirm against the current worktree before changing it:
+The program files themselves lose structure. Reported from an inspection of `Ingest/Catalog.hs`, and fixed there:
 
-- `isCode` requires a leading digit, so C-numbered codes (`ENGL C1000`, `STAT C1000`) are dropped.
-- A choice block's count becomes `ceiling (units / 5)`, so "Select 15 units" is stored as `count: 3` with no unit floor; a 4-, 4.5- and 4.5-unit selection then passes at 13 units.
-- Sub-areas inside a choice block are merged into one slot ("one course from each area of List A" becomes one `count: 2` slot).
-- Per-slot printed units and variable-unit ranges are discarded.
+- `isCode` required a leading digit, so C-numbered codes (`ENGL C1000`, `STAT C1000`) were dropped; it now accepts a `C` before the number, with the honours suffix.
+- A choice block's count became `ceiling (units / 5)`, so "Select 15 units" was stored as `count: 3` with no unit floor; a 4-, 4.5- and 4.5-unit selection then passed at 13 units. The block now also records the units it asks for as `min_units`, exactly (the lower bound of a range such as "16-18 units"). `count` keeps its old meaning for the weighted planner.
+- Sub-areas inside a choice block were merged into one slot ("one course from each area of List A" became one `count: 2` slot); a block that lists its courses under "Area 1: ..." headings is now one slot per area, unless a course sits outside an area or the areas are otherwise ambiguous.
+- Per-slot printed units and variable-unit ranges are still discarded.
+- The choice state never reset: it now ends at the next choice block or at a course the catalog does not indent (the parser keeps that indentation, `pageRows`, which `pageLines` drops).
 
-Fix at the source: add optional `min_units` and `excluded_subjects` to the slot JSON and emit one slot per sub-area. Until then the adapter flags `SuspectedUnitSlotEncodedAsCount` and `SuspectedFlattenedMultiAreaSlot`.
+`excluded_subjects` is not written. The adapter reads `min_units` into `slotMinUnits` and drops `slotMinCourses` for such a slot; `SuspectedUnitSlotEncodedAsCount` remains for a label that speaks of units with no `min_units`, and `SuspectedFlattenedMultiAreaSlot` for an "each area" slot asking for more than one course (hand-authored programme files still carry that shape).
 
 ## 10. Testing
 

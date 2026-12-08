@@ -33,7 +33,7 @@ catalog = M.fromList [(ofId o, o) | o <- [a, b, c, d, e, f, h, i, j, k]]
     k = course "KK 1" "Prerequisite: AA 1."
 
 slot :: String -> [String] -> Slot
-slot i codes = Slot i i "math" 1 False codes Nothing
+slot i codes = Slot i i "math" 1 False codes Nothing Nothing
 
 -- Winter 2027 and Spring 2027 are the planned terms; later quarters follow Fall, Winter, Spring.
 fourPlans :: IO World

@@ -27,7 +27,7 @@ prefs :: Prefs
 prefs = Prefs 12 [("math", 20), ("writing", 20), ("ge", 2)] 0.01 0.01 [] True True
 
 slot :: String -> String -> [String] -> Slot
-slot i g cs = Slot i i g 1 False cs Nothing
+slot i g cs = Slot i i g 1 False cs Nothing Nothing
 
 full :: String
 full = "1/4/2027 - 3/26/2027"

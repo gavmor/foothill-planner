@@ -1,8 +1,8 @@
 {
   "program": "film-television-electronic-media-ast",
-  "title": "Film, Television & Electronic Media for Transfer",
+  "title": "Film, Television, and Electronic Media, AS-T",
   "declared_units": "Major 29",
-  "fetched": "2026-12-01T00:26:34+00:00",
+  "fetched": "2026-12-08T19:33:42+00:00",
   "parsed_units": 29,
   "slots": [
     {
@@ -38,14 +38,23 @@
     },
     {
       "codes": [
-        "MDIA 20",
         "MDIA 81B"
       ],
-      "count": 2,
+      "count": 1,
       "distinct_subjects": false,
       "group": "major",
-      "id": "select-1",
-      "label": "Complete one course from each area of List A:"
+      "id": "select-1-area-1",
+      "label": "Complete one course from each area of List A: Area 1: Audio"
+    },
+    {
+      "codes": [
+        "MDIA 20"
+      ],
+      "count": 1,
+      "distinct_subjects": false,
+      "group": "major",
+      "id": "select-1-area-2",
+      "label": "Complete one course from each area of List A: Area 2: Video or Film Production"
     },
     {
       "codes": [

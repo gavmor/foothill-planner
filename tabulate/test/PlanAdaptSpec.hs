@@ -330,19 +330,33 @@ slotTests :: TestTree
 slotTests = testGroup "slots"
   [ testCase "groups, unit and multi-area suspicions" $ do
       let (slots, ds) = adaptSlots emptyAliases [SlotSource "programs/x.json"
-            [ Slot "select-1" "Select 15 units from the following:" "major" 3 False ["ENGR 37", "C S 1A"] Nothing
-            , Slot "select-2" "Complete one course from each area of List A:" "major" 2 False ["MDIA 2A", "MDIA 2B"] Nothing
-            , Slot "5-lab" "Area 5: Science Laboratory" "ge" 1 False ["ANTH 1L", "CHEM 1A"] Nothing
-            , Slot "1B" "Area 1B: Critical Thinking-English Composition" "writing" 1 False ["ENGL C1001"] Nothing
-            , Slot "1B" "duplicate" "writing" 1 False ["PHIL 1"] Nothing ]]
+            [ Slot "select-1" "Select 15 units from the following:" "major" 3 False ["ENGR 37", "C S 1A"] Nothing Nothing
+            , Slot "select-2" "Complete one course from each area of List A:" "major" 2 False ["MDIA 2A", "MDIA 2B"] Nothing Nothing
+            , Slot "5-lab" "Area 5: Science Laboratory" "ge" 1 False ["ANTH 1L", "CHEM 1A"] Nothing Nothing
+            , Slot "1B" "Area 1B: Critical Thinking-English Composition" "writing" 1 False ["ENGL C1001"] Nothing Nothing
+            , Slot "1B" "duplicate" "writing" 1 False ["PHIL 1"] Nothing Nothing ]]
       map slotGroup slots @?= [Major, Major, LabGE, GE]
       map slotMinUnits slots @?= replicate 4 Nothing
       map slotMinCourses slots @?= map Just [3, 2, 1, 1]
       assertBool "no excluded subjects" (all (S.null . slotExcludedSubjects) slots)
       map diagnosticName ds @?= ["SuspectedUnitSlotEncodedAsCount", "SuspectedFlattenedMultiAreaSlot", "DuplicateSlotId"]
+  , testCase "min_units makes a unit slot: half-units, no course count; an area of a split block is not flattened" $ do
+      let (slots, ds) = adaptSlots emptyAliases [SlotSource "programs/x.json"
+            [ Slot "select-1" "Select 15 units from the following:" "major" 3 False ["ENGR 37", "C S 1A"] Nothing (Just 15)
+            , Slot "select-2" "Select 16-18 units from the following:" "major" 4 False ["THTR 20B"] Nothing (Just (33 / 2))
+            , Slot "select-3-area-1" "Complete one course from each area of List A: Area 1: Audio" "major" 1 False ["MDIA 81B"] Nothing Nothing ]]
+      map slotMinUnits slots @?= [Just 30, Just 33, Nothing]
+      map slotMinCourses slots @?= [Nothing, Nothing, Just 1]
+      ds @?= []
+  , testCase "a min_units that is not a whole number of half-units is a diagnostic; the slot keeps its count" $ do
+      let (slots, ds) = adaptSlots emptyAliases [SlotSource "programs/x.json"
+            [Slot "select-1" "Select 10 units from the following:" "major" 2 False ["ENGR 37"] Nothing (Just (41 / 4))]]
+      map slotMinUnits slots @?= [Nothing]
+      map slotMinCourses slots @?= [Just 2]
+      ds @?= [SlotUnitsNotHalfUnits (SlotId "select-1") (41 / 4) (FromSource "programs/x.json" "slot select-1")]
   , testCase "an unoffered slot code excluded by a C-numbered course is a suspected alias, not rewritten" $ do
       let econ = offering "ECON C2002" "5 units" "Both" "" "" "Advisory: Intermediate Algebra or equivalent; not open to students with credit in ECON 1A." []
-          area4 = Slot "4" "Area 4: Social & Behavioral Sciences (2 disciplines)" "ge" 2 True ["ANTH 2A", "ECON 1A"] Nothing
+          area4 = Slot "4" "Area 4: Social & Behavioral Sciences (2 disciplines)" "ge" 2 True ["ANTH 2A", "ECON 1A"] Nothing Nothing
           run offs = adaptAll cfg (AdaptInput [snapshot "2027W" Winter UseExact offs] [SlotSource "requirements.json" [area4]] [] [])
           withSec o = o { Sch.ofSections = [section "ECON-001A-01" "1" "Open" "5 of 30 seats open" "In-person" "1/4/2027 - 3/26/2027" []] }
           a = run [econ]
@@ -351,7 +365,7 @@ slotTests = testGroup "slots"
       named "SuspectedUnmappedAlias" (adDiagnostics (run [econ, withSec (simple "ECON 1A" "5 units")])) @?= []
   , testCase "an explicit alias rewrites with provenance" $ do
       let tbl = aliasTable [("ECON 1A", cid "ECON C2002", "renumbered")]
-          (slots, ds) = adaptSlots tbl [SlotSource "requirements.json" [Slot "4" "Area 4" "ge" 1 False ["ECON 1A"] Nothing]]
+          (slots, ds) = adaptSlots tbl [SlotSource "requirements.json" [Slot "4" "Area 4" "ge" 1 False ["ECON 1A"] Nothing Nothing]]
       map slotCodes slots @?= [S.singleton (cid "ECON C2002")]
       map diagnosticName ds @?= ["AliasApplied"]
   ]
