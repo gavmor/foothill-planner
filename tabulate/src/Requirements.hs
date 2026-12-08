@@ -30,6 +30,7 @@ data Slot = Slot
   , slWeight    :: Maybe Double  -- only goal slots carry their own weight
   , slMinUnits  :: Maybe Rational  -- a unit-denominated choice ("Select 15 units"): the units it needs, exactly;
                                  -- slCount then still holds the class count the weighted planner reads
+  , slMinCourses :: Maybe Int  -- explicit course floor alongside min_units; count remains the legacy estimate
   } deriving (Show, Eq)
 
 newtype SlotFile = SlotFile [Slot]
@@ -41,6 +42,7 @@ toSlotValue s = object $
   [ "id" .= slId s, "label" .= slLabel s, "group" .= slGroup s, "count" .= slCount s
   , "distinct_subjects" .= slDistinct s, "codes" .= slCodes s ]
   ++ ["min_units" .= (fromRational u :: Double) | Just u <- [slMinUnits s]]
+  ++ ["min_courses" .= n | Just n <- [slMinCourses s]]
 
 instance ToJSON Slot where
   toJSON = toSlotValue
@@ -58,6 +60,7 @@ instance FromJSON Slot where
          <*> o .: "codes"
          <*> o .:? "weight"
          <*> (traverse (withScientific "min_units" (pure . toRational)) =<< o .:? "min_units")
+         <*> o .:? "min_courses"
 
 data Prefs = Prefs
   { pMaxUnits   :: Double
@@ -88,6 +91,7 @@ instance FromValue Slot where
          <*> (fromMaybe False <$> optKey "distinct_subjects")
          <*> reqKey "codes"
          <*> optKey "weight"
+         <*> pure Nothing
          <*> pure Nothing
 
 data Assumption = Assumption

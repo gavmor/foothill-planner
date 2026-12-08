@@ -10,29 +10,40 @@ module Plan.Session
   ( HorizonTerm (..)
   , SessionConfig (..)
   , SessionResult (..), PlanCheck (..)
+  , SlotUnitBasis (..), SlotUnitAssumption (..)
+  , BoundClaim (..)
   , buildScenario
   , runSession
+  , runSessionIterative
   , planSummary
     -- * Helpers shared with the executable and the tests
   , transferableCountsPolicy
-  , renderUnits, renderModelKind, renderProvenance
+  , listedSlotUnits
+  , exercisedSlotUnits
+  , boundClaim
+  , claimText
+  , enumerationWarning
+  , renderUnits, renderModelKind, renderProvenance, renderSlotUnit
   ) where
 
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.List.NonEmpty as NE
 import qualified Data.Map.Strict as M
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 
-import Plan.Adapt (AdaptDiagnostic, Adapted (..), AdaptedAssumptions (..), heldFromTranscript)
-import Plan.Compile (CompileError (..), compileProblem)
+import Plan.Adapt
+  ( AdaptDiagnostic (..), Adapted (..), AdaptedAssumptions (..), SnapshotField (..), TranscriptRow (..)
+  , gradeCounts, heldFromTranscript )
+import Plan.Compile (CompileError (..), compileProblem, unitRecordFor, verifyRelaxes)
 import Plan.Facts
 import Plan.IR
 import Plan.Scenario
-import Plan.Solve (LpSolveConfig, solveProblemWith)
+import Plan.Solve (LpSolveConfig, SolverEngine, solveIterativeWithBudget, solveProblemWith)
 import Plan.Validate (ValidationError, validateSolution)
 
 -- | One horizon term, and whether its offerings are an exact published schedule or a season projection.
@@ -48,15 +59,17 @@ data SessionConfig = SessionConfig
   , scDegreeUnitFloor :: Maybe (HalfUnits, UnitScope)   -- ^ the floor, and whose units count toward it
   , scQualifyingEarnedUnits :: HalfUnits                -- ^ earned units that already count toward the floor
   , scTermCapSource :: TermCapSource                    -- ^ the same source for every term in the horizon
+  , scClearedChecks :: M.Map ClearanceKey Provenance    -- ^ clearance keys the user explicitly states
   , scDoubleCount :: DoubleCountPolicy
   , scElectives :: ElectivePolicy
   , scBareCoreqs :: BareCoreqPolicy
   , scApplicability :: ApplicabilityPolicy
+  , scAssumeListedSlotUnits :: Bool                  -- ^ @--assume-listed-slot-units@; see 'listedSlotUnits'
   , scGradePolicy :: GradePolicy
   , scAllowedStatuses :: Set SectionEligibility
   , scTBAPolicy :: TBAPolicy
   , scOfferingProjection :: OfferingProjection
-  , scSolverConfig :: LpSolveConfig
+  , scSolverConfig :: LpSolveConfig  -- ^ full-horizon 'runSession' only; 'runSessionIterative' takes its engine explicitly
   } deriving (Eq, Show)
 
 -- | The validator's verdict on one returned plan.
@@ -75,6 +88,10 @@ data SessionResult = SessionResult
   , sessionSolve :: Maybe SolveResult
   , sessionChecks :: [PlanCheck]
   , sessionAssumptions :: [Provenance]
+  , sessionSlotUnitAssumptions :: [SlotUnitAssumption]
+    -- ^ the listed-slot figures the compiled model relied on (no source settled them); every one shapes the
+    -- feasible set behind the claim, whether or not a returned plan assigns it
+  , sessionClaim :: Maybe BoundClaim   -- ^ 'Nothing' when nothing compiled
   } deriving (Eq, Show)
 
 -- | The policy the @--assume-transferable-counts@ rule states: a course whose catalog transferability is
@@ -94,81 +111,274 @@ transferableCountsPolicy (Just scope) facts = ApplicabilityOverrides $ M.fromLis
   , curTransferability r `elem` [TransferBoth, TransferCSU]
   ]
 
+-- | Where an @--assume-listed-slot-units@ figure comes from.
+data SlotUnitBasis
+  = FixedCatalogUnits       -- ^ a course still to take: its fixed catalog units
+  | TranscriptEarnedUnits   -- ^ a held course: its earned units on the counted transcript row
+  deriving (Eq, Show)
+
+-- | One @--assume-listed-slot-units@ figure, keyed by slot and course so a plan's slot assignment can be
+-- matched against it after the solve.
+data SlotUnitAssumption = SlotUnitAssumption
+  { suaSlot :: SlotId
+  , suaCourse :: CourseId
+  , suaUnits :: HalfUnits
+  , suaBasis :: SlotUnitBasis
+  , suaProvenance :: Provenance
+  } deriving (Eq, Show)
+
+-- | The rule @--assume-listed-slot-units@ states, for every course a unit-counted slot lists: the course's
+-- full units count toward that slot. A held course uses its earned units on the transcript (under the grade
+-- policy), a course still to take its fixed catalog units. Anything else is a 'Left' naming why: variable,
+-- unreadable, missing or conflicting units, disagreeing transcript rows, and a course held only through a
+-- stated equivalence, which never borrows the catalog figure. A figure here is used only where no source
+-- states the course's applicability to the slot.
+listedSlotUnits :: GradePolicy -> Adapted -> M.Map (SlotId, CourseId) (Either Text SlotUnitAssumption)
+listedSlotUnits policy adapted = M.fromList
+  [ ((slotId s, c), figure (slotId s) c)
+  | s <- adSlots adapted, isJust (slotMinUnits s), c <- S.toList (slotCodes s) ]
+  where
+    held = scenarioHeld policy adapted
+    diags = adDiagnostics adapted
+    counted c = [rowUnits r | r <- adTranscript adapted, rowCourse r == c, gradeCounts policy (rowGrade r)]
+    unitConflict c = or [c' == c | SnapshotConflict c' FieldUnits _ _ _ _ <- diags]
+    variable c = [(lo, hi) | VariableUnits c' lo hi _ <- diags, c' == c]
+    unparsed c = or [c' == c | UnparsedUnits c' _ _ <- diags]
+    figure sid c = case M.lookup c held of
+      Just hc -> case (hcUnits hc, nub (map (fmap curEarned) (counted c))) of
+        (_, []) -> Left "held only through a stated equivalence, with no earned units of its own; the Foothill catalog figure is not used for it"
+        (Just r, [Just _]) -> Right (assume sid c (curEarned r) TranscriptEarnedUnits)
+        (_, [Nothing]) -> Left "its counted transcript row has no exact half-unit earned figure"
+        _ -> Left "its counted transcript rows disagree on earned units"
+      Nothing
+        | unitConflict c -> Left "loaded schedule snapshots disagree on its catalog units"
+        | (lo, hi) : _ <- variable c ->
+            Left ("variable catalog units (" <> renderUnits lo <> "-" <> renderUnits hi <> "); any single figure would be a guess")
+        | unparsed c -> Left "its catalog unit text could not be read"
+        | otherwise -> case M.lookup c (cfUnits (adCatalog adapted)) of
+            Just r -> Right (assume sid c (curEarned r) FixedCatalogUnits)
+            Nothing -> Left "no loaded schedule snapshot lists it, so it has no fixed catalog unit figure"
+    assume sid c u basis = SlotUnitAssumption sid c u basis $ FromScenario "assume-listed-slot-units" $
+      "slot " <> unSlot sid <> ", course " <> unCourse c <> ": the full " <> renderUnits u <> " "
+        <> basisText basis <> " assumed to count toward this unit-counted slot, which lists the course; "
+        <> "per-course caps, repeat or activity-family limits and equivalency are unverified"
+
+basisText :: SlotUnitBasis -> Text
+basisText basis = case basis of
+  FixedCatalogUnits -> "fixed catalog units"
+  TranscriptEarnedUnits -> "transcript earned units"
+
+-- | The listed-slot figures a plan's slot assignment uses, held courses included.
+exercisedSlotUnits :: [SlotUnitAssumption] -> PlanSolution -> [SlotUnitAssumption]
+exercisedSlotUnits ambient sol =
+  [a | a <- ambient, suaCourse a `elem` M.findWithDefault [] (suaSlot a) (solSlotAssignments sol)]
+
 -- | Build the scenario. The only fact that can fail to resolve is a term cap; those errors name the term.
 buildScenario :: SessionConfig -> Adapted -> Either [Text] Scenario
-buildScenario cfg adapted = case buildScenarioDetailed cfg adapted of
+buildScenario cfg adapted = case buildScenarioDetailed cfg adapted (listedSlotUnits (scGradePolicy cfg) adapted) of
   Right scen -> Right scen
   Left errs -> Left [renderTermCapError t m | (t, m) <- NE.toList errs]
 
-buildScenarioDetailed :: SessionConfig -> Adapted -> Either (NonEmpty (TermId, Text)) Scenario
-buildScenarioDetailed cfg adapted
+buildScenarioDetailed :: SessionConfig -> Adapted -> M.Map (SlotId, CourseId) (Either Text SlotUnitAssumption)
+                      -> Either (NonEmpty (TermId, Text)) Scenario
+buildScenarioDetailed cfg adapted listed
   | not (null capErrors) = Left (NE.fromList capErrors)
   | otherwise = Right Scenario
       { scenHorizon = [(htTerm h, htSeason h) | h <- scHorizon cfg]
-      , scenHeldCourses = held
+      , scenHeldCourses = scenarioHeld (scGradePolicy cfg) adapted
       , scenSlotGrants = grants
       , scenQualifyingEarnedUnits = (scQualifyingEarnedUnits cfg, qualifyingProvenance (scQualifyingEarnedUnits cfg))
       , scenDegreeUnitFloor = scDegreeUnitFloor cfg
       , scenTermCaps = M.fromList resolvedCaps
-      , scenClearedChecks = M.empty
+      , scenClearedChecks = scClearedChecks cfg
       , scenAllowedStatuses = scAllowedStatuses cfg
       , scenTBAPolicy = scTBAPolicy cfg
       , scenOfferingProjection = scOfferingProjection cfg
       , scenDoubleCount = scDoubleCount cfg
       , scenElectives = scElectives cfg
       , scenBareCoreqs = scBareCoreqs cfg
-      , scenApplicability = scApplicability cfg
+      , scenApplicability = applicability
       , scenGradePolicy = scGradePolicy cfg
       }
   where
-    transcriptHeld = heldFromTranscript (scGradePolicy cfg) (adTranscript adapted)
-    -- A transcript row carries units and a source; an assumption's equivalence has neither. The row wins.
-    held = M.union transcriptHeld (aaHeld (adAssumptions adapted))
     grants = aaGrants (adAssumptions adapted)
     resolved = [(htTerm h, resolveTermCap (scTermCapSource cfg)) | h <- scHorizon cfg]
     capErrors = [(t, msg) | (t, Left msg) <- resolved]
     resolvedCaps = [(t, ExplicitTermCap u p) | (t, Right (u, p)) <- resolved]
+    -- The listed-slot rule only adds slot-scoped figures; an override the caller configured wins.
+    applicability
+      | scAssumeListedSlotUnits cfg = ApplicabilityOverrides (M.union (configuredOverrides cfg)
+          (M.fromList [ ((suaCourse a, ScopeSlot (suaSlot a)), (suaUnits a, suaProvenance a))
+                      | Right a <- M.elems listed ]))
+      | otherwise = scApplicability cfg
+
+configuredOverrides :: SessionConfig -> M.Map (CourseId, UnitScope) (HalfUnits, Provenance)
+configuredOverrides cfg = case scApplicability cfg of
+  ApplicabilityOverrides m -> m
+  FailOnUnknown -> M.empty
+
+-- | Held courses: counted transcript rows, then stated equivalences. A transcript row carries units and a
+-- source; an assumption's equivalence has neither. The row wins.
+scenarioHeld :: GradePolicy -> Adapted -> M.Map CourseId HeldCourse
+scenarioHeld policy adapted =
+  M.union (heldFromTranscript policy (adTranscript adapted)) (aaHeld (adAssumptions adapted))
 
 qualifyingProvenance :: HalfUnits -> Provenance
 qualifyingProvenance n = FromScenario "qualifying-earned-units"
   ("the planning request states " <> renderUnits n <> " earned units qualify toward the degree floor")
 
--- | Assemble, compile, solve and validate in one go.
+-- | Assemble, compile, solve and validate in one go, with the full-horizon lp_solve driver.
 runSession :: SessionConfig -> Adapted -> IO SessionResult
-runSession cfg adapted = case buildScenarioDetailed cfg adapted of
+runSession cfg = runSessionWithSolver (solveProblemWith (scSolverConfig cfg)) cfg
+
+-- | The iterative-horizon driver with an explicit engine and optional strict wall-clock budget.
+runSessionIterative :: SolverEngine -> Maybe Double -> SessionConfig -> Adapted -> IO SessionResult
+runSessionIterative engine budget cfg =
+  runSessionWithSolver (\prob -> solveIterativeWithBudget budget engine prob) cfg
+
+runSessionWithSolver :: (Problem -> IO SolveResult) -> SessionConfig -> Adapted -> IO SessionResult
+runSessionWithSolver solver cfg adapted = case buildScenarioDetailed cfg adapted listed of
   Left errs ->
     let (t, msg) NE.:| _ = errs
-    in pure SessionResult
-      { sessionDiagnostics = adDiagnostics adapted
-      , sessionSetupErrors = map (uncurry renderTermCapError) (NE.toList errs)
-      , sessionProblem = Left (TermCapUnresolved t msg)
-      , sessionSolve = Nothing
-      , sessionChecks = []
-      , sessionAssumptions = []
-      }
+    in pure (failed (map (uncurry renderTermCapError) (NE.toList errs)) (TermCapUnresolved t msg))
   Right scen -> case compileProblem (adCatalog adapted) (adSlots adapted) scen of
-    Left err -> pure SessionResult
-      { sessionDiagnostics = adDiagnostics adapted
-      , sessionSetupErrors = []
-      , sessionProblem = Left err
-      , sessionSolve = Nothing
-      , sessionChecks = []
-      , sessionAssumptions = []
-      }
+    Left err -> pure (failed [] (explainSlotError cfg listed err))
     Right prob -> do
-      result <- solveProblemWith (scSolverConfig cfg) prob
+      -- Clearances are scenario assumptions: put them in the problem's own assumption list so every
+      -- consumer (including --json and planSummary) sees them, without changing any constraint.
+      let prob' = prob { probAssumptions = nub (M.elems (scClearedChecks cfg) ++ probAssumptions prob) }
+          ambient = ambientSlotUnits cfg adapted scen listed prob
+      result <- solver prob'
       let checks =
-            [ PlanCheck label sol (validateSolution prob sol)
+            [ PlanCheck label sol (validateSolution prob' sol)
             | (label, sol) <- outcomePlans (srOutcome result)
             ]
       pure SessionResult
         { sessionDiagnostics = adDiagnostics adapted
         , sessionSetupErrors = []
-        , sessionProblem = Right prob
+        , sessionProblem = Right prob'
         , sessionSolve = Just result
         , sessionChecks = checks
-        , sessionAssumptions = nub (probAssumptions prob ++ usedApplicability cfg prob)
+        , sessionAssumptions = nub (probAssumptions prob' ++ usedApplicability cfg prob' ++ map suaProvenance ambient)
+        , sessionSlotUnitAssumptions = ambient
+        , sessionClaim = Just (boundClaim (adCatalog adapted) (adSlots adapted) scen prob)
         }
+  where
+    listed = listedSlotUnits (scGradePolicy cfg) adapted
+    failed setup err = SessionResult
+      { sessionDiagnostics = adDiagnostics adapted
+      , sessionSetupErrors = setup
+      , sessionProblem = Left err
+      , sessionSolve = Nothing
+      , sessionChecks = []
+      , sessionAssumptions = []
+      , sessionSlotUnitAssumptions = []
+      , sessionClaim = Nothing
+      }
+
+-- | The listed-slot figures the compile relied on: the slot's unit table holds the pair, the rule supplied
+-- a figure, and neither a configured override nor the course's own record settled it first.
+ambientSlotUnits :: SessionConfig -> Adapted -> Scenario -> M.Map (SlotId, CourseId) (Either Text SlotUnitAssumption)
+                 -> Problem -> [SlotUnitAssumption]
+ambientSlotUnits cfg adapted scen listed prob
+  | not (scAssumeListedSlotUnits cfg) = []
+  | otherwise =
+      [ a | (sid, c) <- M.keys (probSlotUnits prob)
+          , Just (Right a) <- [M.lookup (sid, c) listed]
+          , not ((c, ScopeSlot sid) `M.member` configuredOverrides cfg)
+          , Just r <- [unitRecordFor (adCatalog adapted) (scenHeldCourses scen) c]
+          , not (sourced (M.lookup (ScopeSlot sid) (curScopedUnits r))) ]
+  where
+    sourced evidence = case evidence of
+      Just (KnownApplicable _ _) -> True
+      Just (KnownNotApplicable _) -> True
+      _ -> False
+
+-- | Point an unknown slot figure at the listed-slot rule only where the rule has a figure; otherwise say why
+-- it does not apply, so variable or missing units and bare equivalences are never offered a blanket fix.
+explainSlotError :: SessionConfig -> M.Map (SlotId, CourseId) (Either Text SlotUnitAssumption) -> CompileError -> CompileError
+explainSlotError cfg listed err = case err of
+  UnknownSlotApplicability sid c why -> UnknownSlotApplicability sid c (why <> hint sid c)
+  other -> other
+  where
+    hint sid c = case M.lookup (sid, c) listed of
+      Just (Right a)
+        | not (scAssumeListedSlotUnits cfg) ->
+            "; inspect: unit-counted slot " <> unSlot sid <> " lists " <> unCourse c <> " with "
+              <> renderUnits (suaUnits a) <> " " <> basisText (suaBasis a)
+              <> "; to assume those full units count toward the slot (a stated scenario assumption; caps and "
+              <> "equivalency unverified), opt in with --assume-listed-slot-units (see plan-min --help)"
+      Just (Left reason) ->
+        "; --assume-listed-slot-units does not apply to it: " <> reason
+          <> "; only an authoritative unit or applicability source can settle it"
+      _ -> ""
+
+-- | What a proven result may be called. A relaxation is a bound only once 'verifyRelaxes' has checked it
+-- against a compiled reference; adding scenario assumptions never makes a model a relaxation.
+data BoundClaim
+  = ExactUnderAssumptions
+  | VerifiedRelaxation Text      -- ^ the unrelaxed reference scenario 'verifyRelaxes' checked
+  | UnverifiedRelaxation [Text]  -- ^ why no reference was checked
+  deriving (Eq, Show)
+
+-- | Only unnamed elective slack over a concrete pool has a compilable reference: the same scenario with
+-- electives limited to that pool. Ignored meetings and projected terms stand for unknown timetables.
+boundClaim :: CatalogFacts -> [RequirementSlot] -> Scenario -> Problem -> BoundClaim
+boundClaim facts slots scen prob = case probModelKind prob of
+  ExactModel -> ExactUnderAssumptions
+  RelaxedModel _ rels
+    | all electiveOnly (NE.toList rels)
+    , RelaxedElectiveSlack (RefConcretePool pool prov) <- scenElectives scen ->
+        case compileProblem facts slots scen { scenElectives = ConcreteElectives pool prov } of
+          Left err -> UnverifiedRelaxation ["the reference scenario does not compile: " <> tshow err]
+          Right ref -> case verifyRelaxes ref prob of
+            Right () -> VerifiedRelaxation
+              ("the same scenario without unnamed elective slack, electives limited to a concrete pool of "
+                 <> tshow (S.size pool) <> " course(s)")
+            Left errs -> UnverifiedRelaxation errs
+    | otherwise -> UnverifiedRelaxation (case concatMap unverifiable (NE.toList rels) of
+        [] -> ["no compilable reference scenario"]
+        whys -> whys)
+  where
+    electiveOnly r = case r of
+      RelaxedUnnamedElectiveUnits _ -> True
+      _ -> False
+    unverifiable r = case r of
+      RelaxedUnnamedElectiveUnits _ -> []
+      RelaxedUnresolvedMeetings ts ->
+        ["unresolved meetings ignored in " <> renderTermList ts <> " have unknown real times, so no reference can be compiled"]
+      RelaxedSectionConflicts ts ->
+        ["projected terms " <> renderTermList ts <> " have no timetable, so no reference can be compiled"]
+
+-- | The one sentence a result may carry. Only a proven optimum of a verified relaxation is a bound, and a
+-- returned plan of a relaxation is never itself called a bound or a plan of the reference.
+claimText :: BoundClaim -> SolveOutcome -> Text
+claimText claim outcome = case (outcome, claim) of
+  (ProvenOptimal sol _, ExactUnderAssumptions) ->
+    "optimal under the stated assumptions: completion quarter " <> tshow (solCompletionQuarter sol)
+      <> " with " <> renderUnits (solAttemptedUnits sol) <> " attempted units is the minimum for this scenario within the horizon"
+  (ProvenOptimal sol _, VerifiedRelaxation ref) ->
+    "lower bound relative to the unrelaxed scenario under the same stated assumptions (reference: " <> ref
+      <> "; checked by verifyRelaxes): no plan of the reference completes before quarter "
+      <> tshow (solCompletionQuarter sol) <> ", or in it with fewer than " <> renderUnits (solAttemptedUnits sol)
+      <> " attempted units; the returned plan(s) solve the relaxation and are not plans of the reference"
+  (ProvenOptimal _ _, UnverifiedRelaxation whys) ->
+    "optimum of a modeled relaxation whose reference is not verified (" <> T.intercalate "; " whys
+      <> "); no bound on the unrelaxed scenario is claimed"
+  (FeasibleNotProvenOptimal _ _, ExactUnderAssumptions) ->
+    "a feasible plan under the stated assumptions, not proven optimal"
+  (FeasibleNotProvenOptimal _ _, _) ->
+    "a feasible plan of the relaxation only, not proven optimal: neither a lower bound nor a plan of the unrelaxed scenario"
+  (ProvenInfeasible _, ExactUnderAssumptions) ->
+    "infeasible within the horizon under the stated assumptions"
+  (ProvenInfeasible _, VerifiedRelaxation ref) ->
+    "the verified relaxation is infeasible within the horizon, so the unrelaxed scenario (" <> ref
+      <> ") is too, under the same stated assumptions"
+  (ProvenInfeasible _, UnverifiedRelaxation whys) ->
+    "the modeled relaxation is infeasible within the horizon; its reference is not verified ("
+      <> T.intercalate "; " whys <> "), so nothing is claimed about the unrelaxed scenario"
+  (Unknown _, _) -> "none: the solver stopped without a plan or a proof"
+  (SolverFailure _, _) -> "none: solver failure"
 
 -- | Only the ambiguities an override actually resolved count as relied-on assumptions.
 usedApplicability :: SessionConfig -> Problem -> [Provenance]
@@ -192,22 +402,53 @@ planSummary result = T.intercalate "\n" $ case sessionProblem result of
   Left err
     | not (null (sessionSetupErrors result)) ->
         ["scenario setup failed:"] ++ map ("  - " <>) (sessionSetupErrors result) ++ [diagnosticsLine result]
-    | otherwise -> ["compile error: " <> renderCompileError err, diagnosticsLine result]
+    | otherwise -> ["compile error: " <> renderCompileError err, "ties: n/a (no compiled problem)", diagnosticsLine result]
   Right _ -> case sessionSolve result of
     Nothing -> ["compile error: no solve result", diagnosticsLine result]
     Just solved -> case mainSolution (srOutcome solved) of
       Nothing ->
         [ "outcome: " <> renderOutcome (srOutcome solved)
         , "model: " <> renderModelKind (srModelKind solved)
-        ] ++ renderAssumptions result ++ [diagnosticsLine result]
+        , claimLine result solved
+        , tiesLine (srOutcome solved)
+        ] ++ renderAssumptions result ++ renderSlotUnitAssumptions result solved ++ [diagnosticsLine result]
       Just sol ->
         [ "outcome: " <> renderOutcome (srOutcome solved)
         , "model: " <> renderModelKind (srModelKind solved)
+        , claimLine result solved
         , unitsLine sol
+        , tiesLine (srOutcome solved)
         ] ++ renderTerms sol
           ++ renderSlots sol
           ++ renderAssumptions result
+          ++ renderSlotUnitAssumptions result solved
           ++ [validationLine result, diagnosticsLine result]
+
+claimLine :: SessionResult -> SolveResult -> Text
+claimLine result solved =
+  "claim: " <> maybe "none" (`claimText` srOutcome solved) (sessionClaim result)
+
+-- | The figures the model relied on, then exactly which of them each returned plan assigns.
+renderSlotUnitAssumptions :: SessionResult -> SolveResult -> [Text]
+renderSlotUnitAssumptions result solved = case sessionSlotUnitAssumptions result of
+  [] -> []
+  ambient ->
+    [ "listed-slot-unit assumptions (--assume-listed-slot-units; stated scenario assumptions, not verified facts):"
+    , "  in the model (" <> tshow (length ambient) <> "): each shapes the feasible set the claim covers, "
+        <> "whether or not a returned plan assigns it"
+    ] ++ map (("    - " <>) . renderSlotUnit) ambient
+      ++ [ "  exercised by " <> checkLabel check <> ": "
+             <> case exercisedSlotUnits ambient (checkPlan check) of
+                  [] -> "none"
+                  used -> T.intercalate "; " (map renderSlotUnit used)
+         | check <- sessionChecks result ]
+      ++ [ "  exercised lists cover the returned plans only; " <> enumerationWarning
+         | ProvenOptimal _ _ <- [srOutcome solved] ]
+
+renderSlotUnit :: SlotUnitAssumption -> Text
+renderSlotUnit a =
+  "slot " <> unSlot (suaSlot a) <> " / " <> unCourse (suaCourse a) <> ": " <> renderUnits (suaUnits a)
+    <> " " <> basisText (suaBasis a)
 
 mainSolution :: SolveOutcome -> Maybe PlanSolution
 mainSolution outcome = case outcome of
@@ -259,13 +500,30 @@ validationLine result =
 diagnosticsLine :: SessionResult -> Text
 diagnosticsLine result = "diagnostics: " <> tshow (length (sessionDiagnostics result))
 
+-- | The tie list is what the backend returned. 'enumerateTies' has a cap and can stop on timeout or
+-- solver error, and 'ProvenOptimal' carries no completeness flag, so no caller may present the list as
+-- the total number of optima.
+enumerationWarning :: Text
+enumerationWarning = "enumeration may be incomplete (cap or early stop)"
+
+tiesLine :: SolveOutcome -> Text
+tiesLine outcome = case outcome of
+  ProvenOptimal _ ties ->
+    "ties: " <> tshow (length ties) <> " other optimal plan(s) returned; " <> enumerationWarning
+  FeasibleNotProvenOptimal _ _ -> "ties: unknown (optimality not proven)"
+  ProvenInfeasible _ -> "ties: n/a (no proven optimum)"
+  Unknown _ -> "ties: n/a (no proven optimum)"
+  SolverFailure _ -> "ties: n/a (no proven optimum)"
+
 renderOutcome :: SolveOutcome -> Text
 renderOutcome outcome = case outcome of
   ProvenOptimal sol ties ->
     "proven optimal, completion quarter " <> tshow (solCompletionQuarter sol)
-      <> ", " <> tshow (1 + length ties) <> " optimal plan(s)"
-  FeasibleNotProvenOptimal sol _ ->
+      <> "; returned " <> tshow (1 + length ties) <> " plan(s) at the proven optimum; "
+      <> enumerationWarning
+  FeasibleNotProvenOptimal sol bounds ->
     "feasible but not proven optimal, completion quarter " <> tshow (solCompletionQuarter sol)
+      <> " (" <> obStopReason bounds <> ")"
   ProvenInfeasible reasons -> "proven infeasible: " <> T.intercalate "; " reasons
   Unknown why -> "unknown: " <> why
   SolverFailure why -> "solver failure: " <> why

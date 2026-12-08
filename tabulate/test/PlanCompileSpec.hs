@@ -3,6 +3,7 @@
 -- round trips on the synthetic fixtures, and the relaxation check's acceptances and rejections.
 module PlanCompileSpec (planCompileTests) where
 
+import Data.Aeson (eitherDecode, encode)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
@@ -11,12 +12,17 @@ import qualified Data.Text as T
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertEqual, assertFailure, testCase, (@?=))
 
+import Ingest.Catalog (Line (..), parseCatalog)
+import Plan.Adapt (SlotSource (..), adaptSlots, emptyAliases)
 import Plan.Compile
 import Plan.Facts
 import Plan.IR
 import Plan.Scenario
+import Plan.Solve (defaultLpSolveConfig, solveProblemWith)
 import Plan.Validate
 import PlanOracle
+import qualified Requirements as R
+import TestPaths (testData)
 
 -- Building blocks -------------------------------------------------------------------------------------
 
@@ -168,7 +174,109 @@ slack = RelaxedElectiveSlack (RefConcretePool (S.fromList [el1, el2]) fixture)
 planCompileTests :: TestTree
 planCompileTests = testGroup "compiling facts and a scenario into a problem"
   [ testGroup "unknowns fail the compile; scenario policies apply"
-      [ testCase "a course with no degree-floor evidence under a floor" $
+      [ testCase "catalog count and unit floors both reach the compiler and oracle" $ do
+          let rows heading = map (`Line` False) ["Course List", heading, "16-18"]
+                ++ map (`Line` True) ["THTR 20B", "THTR 21A", "THTR 25", "THTR 27"]
+              adapted heading = do
+                (raw, _, _) <- parseCatalog (rows heading)
+                decoded <- eitherDecode (encode raw)
+                pure (fst (adaptSlots emptyAliases [SlotSource "fixture" decoded]))
+              make unitsPerCourse count = do
+                let sid = SlotId "select-1"
+                    cs = take count (map course ["THTR 20B", "THTR 21A", "THTR 25", "THTR 27"])
+                    rec = units unitsPerCourse [(ScopeSlot sid, KnownApplicable unitsPerCourse fixture)]
+                pure (catalog 1 [(c, rec) | c <- cs])
+          both <- either assertFailure pure (adapted "Complete four courses from List A:")
+          onlyUnits <- either assertFailure pure (adapted "Select 16 units from the following:")
+          f3 <- make 12 3
+          f4short <- make 6 4
+          f4 <- make 8 4
+          p3 <- compiled f3 both (scenario 1 100)
+          p4short <- compiled f4short both (scenario 1 100)
+          p4 <- compiled f4 both (scenario 1 100)
+          pu <- compiled f3 onlyUnits (scenario 1 100)
+          mapM_ infeasible [p3, p4short]
+          _ <- optimum p4 (1, 32)
+          _ <- optimum pu (1, 36)
+          mapM_ (\p -> do
+            result <- solveProblemWith defaultLpSolveConfig p
+            case srOutcome result of
+              ProvenInfeasible _ -> pure ()
+              other -> assertFailure ("solver expected infeasible: " ++ show other)) [p3, p4short]
+          mapM_ (\p -> do
+            result <- solveProblemWith defaultLpSolveConfig p
+            case srOutcome result of
+              ProvenOptimal s _ -> validateSolution p s @?= Right ()
+              other -> assertFailure ("solver expected feasible: " ++ show other)) [p4, pu]
+      , testCase "two courses and nine units independently survive grants and validation" $ do
+          let sid = SlotId "select-1"
+              big = course "X 1"
+              small1 = course "X 2"
+              small2 = course "X 3"
+              rows = map (`Line` False) ["Course List", "Complete two courses from List A:", "9-10"]
+                ++ map (`Line` True) ["X 1", "X 2", "X 3"]
+              rec u = units u [(ScopeSlot sid, KnownApplicable u fixture)]
+              facts = catalog 1 [(big, rec 18), (small1, rec 8), (small2, rec 8)]
+          (raw, _, _) <- either assertFailure pure (parseCatalog rows)
+          decoded <- either assertFailure pure (eitherDecode (encode raw))
+          let (ss, _) = adaptSlots emptyAliases [SlotSource "fixture" decoded]
+          p <- compiled facts ss (scenario 1 100)
+          s <- optimum p (1, 26)
+          let errors assigned = case validateSolution p s { solSlotAssignments = M.singleton sid assigned } of
+                Left es -> foldr (:) [] es
+                Right () -> []
+          assertBool "nine units alone fails count" (SlotTooFewCourses sid 1 2 `elem` errors [big])
+          assertBool "two four-unit courses fail units" (SlotTooFewUnits sid 16 18 `elem` errors [small1, small2])
+          result <- solveProblemWith defaultLpSolveConfig p
+          case srOutcome result of
+            ProvenOptimal solution _ -> do
+              solAttemptedUnits solution @?= 26
+              validateSolution p solution @?= Right ()
+            other -> assertFailure ("solver: " ++ show other)
+          let grant = SlotGrant sid 1 (Just 8) fixture
+          pg <- compiled facts ss (scenario 1 100) { scenSlotGrants = [grant] }
+          map slotMinCourses (probSlots pg) @?= [Just 1]
+          map slotMinUnits (probSlots pg) @?= [Just 10]
+          resultGrant <- solveProblemWith defaultLpSolveConfig pg
+          case srOutcome resultGrant of
+            ProvenOptimal solution _ -> do
+              solAttemptedUnits solution @?= 18
+              validateSolution pg solution @?= Right ()
+            other -> assertFailure ("solver with grant: " ++ show other)
+          failsWith "a count grant without units" (== SlotGrantMissingUnits sid) $
+            compileProblem facts ss (scenario 1 100) { scenSlotGrants = [SlotGrant sid 1 Nothing fixture] }
+      , testCase "versioned theatre programs enforce both floors and core/support mutex" $ do
+          let files = [("theatre-arts-aat-2026-2027", True), ("theatre-arts-aat-2025-2026-audit-scenario", False)]
+              sid = SlotId "select-1"
+              production = course "THTR 49A"
+              support = map course ["THTR 20B", "THTR 21A", "THTR 25", "THTR 27"]
+              base = map course ["THTR 1", "THTR 20A"] ++ [production]
+              scoped = units 8 [(ScopeSlot sid, KnownApplicable 8 fixture)]
+              facts cs = catalog 1 [(c, scoped) | c <- cs]
+          mapM_ (\(name, has42) -> do
+            raw <- R.loadSlots (testData ++ "/programs/" ++ name ++ ".json")
+            let (ss, _) = adaptSlots emptyAliases [SlotSource name raw]
+                supportSlots = [s | s <- ss, slotId s == sid]
+            map slotMinCourses supportSlots @?= [Just 4]
+            map slotMinUnits supportSlots @?= [Just 32]
+            map slotCodes supportSlots @?=
+              [S.fromList (map course (["THTR 20B", "THTR 21A", "THTR 25", "THTR 27", "THTR 40A",
+                                        "THTR 43A", "THTR 45A", "THTR 47A", "THTR 49A"]
+                                       ++ ["THTR 42" | has42]))]
+            let noEvidence = catalog 1 [(production, units 8 [])]
+            failsWith "missing support applicability" (\e -> case e of UnknownSlotApplicability s c _ -> s == sid && c == production; _ -> False) $
+              compileProblem noEvidence ss (scenario 1 100)
+            blocked <- compiled (facts (base ++ take 3 support)) ss (scenario 1 100)
+            assertBool "core and support share a major mutex" (any (S.fromList [SlotId "thtr49a", sid] `S.isSubsetOf`) (probMutexGroups blocked))
+            infeasible blocked
+            blockedResult <- solveProblemWith defaultLpSolveConfig blocked
+            case srOutcome blockedResult of
+              ProvenInfeasible _ -> pure ()
+              other -> assertFailure ("shared production must not fill both slots: " ++ show other)
+            feasible <- compiled (facts (base ++ support)) ss (scenario 1 100)
+            solution <- optimum feasible (1, 56)
+            validateSolution feasible solution @?= Right ()) files
+      , testCase "a course with no degree-floor evidence under a floor" $
           failsWith "unknown degree-floor applicability" (\e -> case e of UnknownDegreeFloorApplicability c _ _ -> c == m1; _ -> False) $
             compileProblem (catalog 1 [(m1, units 8 [])]) [slot "m-1" Major [m1]]
               (scenario 1 20) { scenDegreeUnitFloor = Just (180, degree) }
@@ -178,6 +286,13 @@ planCompileTests = testGroup "compiling facts and a scenario into a problem"
             compileProblem (catalog 1 [(m1, units 8 [(ScopeSlot (SlotId "s-u"), KnownApplicable 8 fixture)])])
               [(slot "s-u" Major [m1, held]) { slotMinCourses = Nothing, slotMinUnits = Just 16 }]
               (scenario 1 20) { scenHeldCourses = M.singleton held (HeldCourse (Just (units 8 [])) fixture) }
+      , testCase "a held equivalent with no units never borrows the catalog course's slot figure" $ do
+          let equivalent = course "EQ 1"
+              sourced = units 8 [(ScopeSlot (SlotId "s-u"), KnownApplicable 8 fixture)]
+          failsWith "unknown slot applicability" (\e -> case e of UnknownSlotApplicability _ c _ -> c == equivalent; _ -> False) $
+            compileProblem (catalog 1 [(m1, sourced), (equivalent, sourced)])
+              [(slot "s-u" Major [m1, equivalent]) { slotMinCourses = Nothing, slotMinUnits = Just 16 }]
+              (scenario 1 20) { scenHeldCourses = M.singleton equivalent (HeldCourse Nothing fixture) }
       , testCase "known not to count is zero, not unknown" $ do
           p <- compiled (catalog 1 [(m1, units 8 [(degree, KnownNotApplicable fixture)])]) [slot "m-1" Major [m1]]
                  (scenario 1 20) { scenDegreeUnitFloor = Just (180, degree) }

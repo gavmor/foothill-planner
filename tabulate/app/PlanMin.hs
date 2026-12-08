@@ -1,193 +1,62 @@
 {-# LANGUAGE OverloadedStrings #-}
--- | @plan-min@: run the minimum-quarter planner on a fixture directory or on individual files, using the
--- real schedule snapshots and the adapter.
+-- | @plan-min@: plan from local files. The command-line contract lives in "Plan.CLI"; this module does
+-- the file loading, adaptation and output.
 module Main (main) where
 
-import Control.Monad (forM)
+import Control.Monad (forM, when)
 import Data.Aeson (Value (..), encode, object, (.=))
 import qualified Data.Aeson.Key as K
 import qualified Data.ByteString.Lazy.Char8 as BL
-import Data.Char (toLower)
 import Data.Either (isRight)
 import qualified Data.List.NonEmpty as NE
 import qualified Data.Map.Strict as M
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, isJust)
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
-import System.Directory (doesFileExist)
+import System.Directory (doesFileExist, findExecutable)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
-import Text.Read (readMaybe)
 
-import Capacity (defaultRules, estimateCapacity, loads)
+import Capacity (Capacity (..), defaultRules, estimateCapacity, loads)
 import Plan.Adapt
+import Plan.CLI
 import Plan.Facts
 import Plan.IR
 import Plan.Scenario
 import Plan.Session
-import Plan.Solve (LpSolveConfig (..), buildModel, modelSize)
+import Plan.Solve (CbcConfig (..), LpSolveConfig (..), SolverEngine (..), buildModel, modelSize)
 import qualified Programs as P
 import Requirements (Slot (..), loadAssumptions, loadSlots)
 import qualified Schedule as Sch
 import qualified Transcript as Tr
 
--- Options ---------------------------------------------------------------------------------------------
-
-data Opts = Opts
-  { oFixture :: Maybe FilePath
-  , oDataDir :: FilePath
-  , oRequirements :: Maybe FilePath
-  , oProgramFile :: Maybe FilePath
-  , oTranscript :: Maybe FilePath
-  , oAssumptions :: Maybe FilePath
-  , oProgram :: Maybe String
-  , oTerms :: [HorizonTerm]
-  , oSchedules :: [(TermId, Season, SnapshotUse, Maybe FilePath)]
-  , oDegreeFloor :: Maybe Double
-  , oDegreeScopeText :: Text
-  , oQualifyingEarned :: Double
-  , oUnitCap :: Maybe Double
-  , oAssumeTransferable :: Bool
-  , oSolverTimeLimit :: Maybe Double
-  , oSolverCommand :: FilePath
-  , oSlack :: Bool
-  , oJson :: Bool
-  }
-
-defaultOpts :: Opts
-defaultOpts = Opts
-  { oFixture = Nothing
-  , oDataDir = "../data"
-  , oRequirements = Nothing
-  , oProgramFile = Nothing
-  , oTranscript = Nothing
-  , oAssumptions = Nothing
-  , oProgram = Nothing
-  , oTerms = []
-  , oSchedules = []
-  , oDegreeFloor = Nothing
-  , oDegreeScopeText = "AS Transfer Degree - FH"
-  , oQualifyingEarned = 0
-  , oUnitCap = Nothing
-  , oAssumeTransferable = False
-  , oSolverTimeLimit = Nothing
-  , oSolverCommand = "/usr/bin/lp_solve"
-  , oSlack = False
-  , oJson = False
-  }
-
-usage :: String
-usage = unlines
-  [ "usage: plan-min --fixture DIR --program SLUG [options]"
-  , "       plan-min --requirements FILE --transcript FILE --program-file FILE [options]"
-  , ""
-  , "  --fixture DIR              read DIR/requirements.json, DIR/foothill.pesc.xml and DIR/ucsc-assumptions.toml"
-  , "  --requirements FILE        requirement slots (JSON)"
-  , "  --transcript FILE          Foothill PESC transcript"
-  , "  --assumptions FILE         ucsc-assumptions.toml (optional)"
-  , "  --program SLUG             program file under DATA_DIR/programs/SLUG.json"
-  , "  --program-file FILE        the program slots file itself"
-  , "  --data-dir DIR             where schedule-<term>.json and programs/ live (default ../data)"
-  , "  --term TERM:SEASON[:exact|projected]   add a horizon term, e.g. 2027W:Winter (repeatable)"
-  , "  --schedule TERM:SEASON[:FILE]   exact snapshot (default DATA_DIR/schedule-TERM.json)"
-  , "  --history TERM:SEASON[:FILE]    historical snapshot for projection"
-  , "  --degree-floor UNITS       the degree's unit floor (omitted: no floor)"
-  , "  --degree-scope TEXT        whose units count toward the floor"
-  , "  --qualifying-earned UNITS  earned units that already count toward the floor (default 0)"
-  , "  --unit-cap UNITS           explicit per-term cap (default: Capacity estimate from the record)"
-  , "  --assume-transferable-counts   Both/CSU catalog transferability counts earned units (stated assumption)"
-  , "  --solver-time-limit SECONDS"
-  , "  --solver-command PATH      lp_solve executable (default /usr/bin/lp_solve)"
-  , "  --slack                    allow unnamed free-elective units (a stated relaxation)"
-  , "  --json                     machine-readable output"
-  ]
-
-parseOpts :: [String] -> Either String Opts
-parseOpts = go defaultOpts
-  where
-    go o [] = Right o { oTerms = reverse (oTerms o), oSchedules = reverse (oSchedules o) }
-    go o ("--fixture" : v : rest) = go o { oFixture = Just v } rest
-    go o ("--data-dir" : v : rest) = go o { oDataDir = v } rest
-    go o ("--requirements" : v : rest) = go o { oRequirements = Just v } rest
-    go o ("--program-file" : v : rest) = go o { oProgramFile = Just v } rest
-    go o ("--transcript" : v : rest) = go o { oTranscript = Just v } rest
-    go o ("--assumptions" : v : rest) = go o { oAssumptions = Just v } rest
-    go o ("--program" : v : rest) = go o { oProgram = Just v } rest
-    go o ("--term" : v : rest) = case parseTermSeason v of
-      Just ts -> go o { oTerms = ts : oTerms o } rest
-      Nothing -> Left ("--term needs TERM:SEASON, got " ++ v)
-    go o ("--schedule" : v : rest) = case parseSchedule v of
-      Just (t, se, p) -> go o { oSchedules = (t, se, UseExact, p) : oSchedules o } rest
-      Nothing -> Left ("--schedule needs TERM:SEASON[:FILE], got " ++ v)
-    go o ("--history" : v : rest) = case parseSchedule v of
-      Just (t, se, p) -> go o { oSchedules = (t, se, UseHistorical, p) : oSchedules o } rest
-      Nothing -> Left ("--history needs TERM:SEASON[:FILE], got " ++ v)
-    go o ("--degree-floor" : v : rest) = case readMaybe v of
-      Just u -> go o { oDegreeFloor = Just u } rest
-      Nothing -> Left ("--degree-floor needs a number, got " ++ v)
-    go o ("--degree-scope" : v : rest) = go o { oDegreeScopeText = T.pack v } rest
-    go o ("--qualifying-earned" : v : rest) = case readMaybe v of
-      Just u -> go o { oQualifyingEarned = u } rest
-      Nothing -> Left ("--qualifying-earned needs a number, got " ++ v)
-    go o ("--unit-cap" : v : rest) = case readMaybe v of
-      Just u -> go o { oUnitCap = Just u } rest
-      Nothing -> Left ("--unit-cap needs a number, got " ++ v)
-    go o ("--assume-transferable-counts" : rest) = go o { oAssumeTransferable = True } rest
-    go o ("--solver-time-limit" : v : rest) = case readMaybe v of
-      Just u -> go o { oSolverTimeLimit = Just u } rest
-      Nothing -> Left ("--solver-time-limit needs a number, got " ++ v)
-    go o ("--solver-command" : v : rest) = go o { oSolverCommand = v } rest
-    go o ("--slack" : rest) = go o { oSlack = True } rest
-    go o ("--json" : rest) = go o { oJson = True } rest
-    go _ (a : _) = Left ("unknown or incomplete argument: " ++ a)
-
-parseTermSeason :: String -> Maybe HorizonTerm
-parseTermSeason raw = case splitOn ':' raw of
-  [t, se] -> term t se True
-  [t, se, kind] -> case map toLower kind of
-    "exact" -> term t se True
-    "projected" -> term t se False
-    _ -> Nothing
-  _ -> Nothing
-  where
-    term t se exact = HorizonTerm (TermId (T.pack t)) <$> parseSeason se <*> pure exact
-
-parseSchedule :: String -> Maybe (TermId, Season, Maybe FilePath)
-parseSchedule raw = case splitOn ':' raw of
-  [t, se] -> (,,) (TermId (T.pack t)) <$> parseSeason se <*> pure Nothing
-  [t, se, p] -> (,,) (TermId (T.pack t)) <$> parseSeason se <*> pure (Just p)
-  _ -> Nothing
-
-parseSeason :: String -> Maybe Season
-parseSeason raw = case map toLower raw of
-  "fall" -> Just Fall
-  "winter" -> Just Winter
-  "spring" -> Just Spring
-  "summer" -> Just Summer
-  _ -> Nothing
-
-splitOn :: Char -> String -> [String]
-splitOn c s = case break (== c) s of
-  (a, []) -> [a]
-  (a, _ : b) -> a : splitOn c b
-
--- Running ---------------------------------------------------------------------------------------------
-
-die :: String -> IO a
-die msg = hPutStrLn stderr msg >> exitFailure
-
 main :: IO ()
 main = do
   args <- getArgs
   case parseOpts args of
-    Left err -> hPutStrLn stderr (err ++ "\n\n" ++ usage) >> exitFailure
-    Right opts -> run opts
+    Left err -> failWith err
+    Right opts -> case validateOpts opts of
+      Left err -> failWith err
+      Right ()
+        | oHelp opts -> putStr usage
+        | oListPrograms opts -> listProgramsText (oDataDir opts) >>= TIO.putStrLn
+        | otherwise -> run opts
+  where
+    failWith err = hPutStrLn stderr (err ++ "\n\n" ++ usage) >> exitFailure
+
+die :: String -> IO a
+die msg = hPutStrLn stderr msg >> exitFailure
 
 run :: Opts -> IO ()
 run opts = do
+  when (isJust (oTimeBudget opts) || isJust (oSolverTimeLimit opts)) $ do
+    found <- findExecutable "timeout"
+    case found of
+      Nothing -> die "--time-budget/--solver-time-limit need GNU timeout on PATH to kill a solver child"
+      Just _ -> pure ()
   requirementsPath <- pathOr "--requirements" (oRequirements opts) (fmap (++ "/requirements.json") (oFixture opts))
   transcriptPath <- pathOr "--transcript" (oTranscript opts) (fmap (++ "/foothill.pesc.xml") (oFixture opts))
   assumptionsPath <- case oAssumptions opts of
@@ -232,60 +101,207 @@ run opts = do
   scheduleInputs <- forM schedules $ \(t, se, use, p) ->
     ScheduleInput t se use p <$> Sch.loadSchedule p
 
-  floorAndScope <- case oDegreeFloor opts of
-    Nothing -> pure Nothing
-    Just u -> do
-      h <- halfUnits "--degree-floor" u
-      pure (Just (h, ScopeDegreeFloor (oDegreeScopeText opts)))
-  qualifying <- halfUnits "--qualifying-earned" (oQualifyingEarned opts)
-  capSource <- case oUnitCap opts of
-    Just u -> do
-      h <- halfUnits "--unit-cap" u
-      pure (ExplicitTermCap h (FromScenario "explicit-unit-cap"
-        ("stated on the command line: " <> renderUnits h <> " units per term")))
-    Nothing -> pure (FromCapacityHeuristic (estimateCapacity defaultRules (loads transcript)))
-
-  let adaptCfg = defaultAdaptConfig { acDegreeScope = snd <$> floorAndScope }
+  -- None of these are facts of graduation; they are used only to describe the adapter/output.
+  let adaptCfg0 = defaultAdaptConfig
       geSlots = filter ((/= "major") . slGroup) requirementSlots
       assumptionSources = maybe [] (\p -> [AssumptionSource p assumptions]) assumptionsPath
       adaptInput = AdaptInput scheduleInputs
         [SlotSource requirementsPath geSlots, SlotSource programPath programSlots]
         [TranscriptInput transcriptPath transcript]
         assumptionSources
-      adapted = adaptAll adaptCfg adaptInput
-      applicability =
-        if oAssumeTransferable opts
-          then transferableCountsPolicy (snd <$> floorAndScope) (adCatalog adapted)
-          else FailOnUnknown
-      electives =
-        if oSlack opts
-          then RelaxedElectiveSlack (RefConcretePool S.empty (FromScenario "unnamed-elective-slack"
-            "the request allows unnamed free-elective units in place of courses; this is a lower bound on a concrete elective universe"))
-          else NoExtraElectives
-      histories = [(t, se) | (t, se, UseHistorical, _) <- schedules]
-      projection = case histories of
-        [] -> ExactSchedulesOnly
-        _ -> ProjectBySeason (M.fromList [(se, t) | (t, se) <- histories])
-      solverConfig = LpSolveConfig (oSolverCommand opts) (oSolverTimeLimit opts)
-      sessionConfig = SessionConfig
-        { scHorizon = horizon
-        , scDegreeUnitFloor = floorAndScope
-        , scQualifyingEarnedUnits = qualifying
-        , scTermCapSource = capSource
-        , scDoubleCount = DoubleCountPolicy True S.empty []
-        , scElectives = electives
-        , scBareCoreqs = RejectUnverifiedBareCoreq
-        , scApplicability = applicability
-        , scGradePolicy = GradePolicy False False False
-        , scAllowedStatuses = S.singleton OpenSection
-        , scTBAPolicy = RejectUnresolvedMeetings
-        , scOfferingProjection = projection
-        , scSolverConfig = solverConfig
+      adapted0 = applyGrantAliases (oGrantAliases opts) (adaptAll adaptCfg0 adaptInput)
+
+  if oListClearances opts
+    then TIO.putStrLn (renderClearanceList (adCatalog adapted0))
+    else do
+      let clearanceMap = clearancesFromOpts opts
+          clearanceKeys' = map fst (oClearances opts)
+      case validateClearanceKeys (adCatalog adapted0) clearanceKeys' of
+        Left err -> die err
+        Right () -> pure ()
+
+      floorUnits <- requireJust "--degree-floor" (oDegreeFloor opts)
+      scopeText <- requireJust "--degree-scope" (oDegreeScopeText opts)
+      qualifyingUnits <- requireJust "--qualifying-earned" (oQualifyingEarned opts)
+      floorHalf <- halfUnits "--degree-floor" floorUnits
+      qualifyingHalf <- halfUnits "--qualifying-earned" qualifyingUnits
+      let floorAndScope = Just (floorHalf, ScopeDegreeFloor scopeText)
+          adaptCfg = adaptCfg0 { acDegreeScope = snd <$> floorAndScope }
+          adapted = applyGrantAliases (oGrantAliases opts) (adaptAll adaptCfg adaptInput)
+
+      (capSource, capLine) <- case oUnitCap opts of
+        Just u -> do
+          h <- halfUnits "--unit-cap" u
+          pure ( ExplicitTermCap h (FromScenario "explicit-unit-cap"
+                   ("stated on the command line: " <> renderUnits h <> " units per term"))
+               , "cap: " <> renderUnits h <> " units per term (explicit --unit-cap)" )
+        Nothing -> do
+          let capacity = estimateCapacity defaultRules (loads transcript)
+          pure (FromCapacityHeuristic capacity, capacityLine capacity)
+
+      let applicability =
+            if oAssumeTransferable opts
+              then transferableCountsPolicy (snd <$> floorAndScope) (adCatalog adapted)
+              else FailOnUnknown
+          electives =
+            if oSlack opts
+              then RelaxedElectiveSlack (RefConcretePool S.empty (FromScenario "unnamed-elective-slack"
+                "the request allows unnamed free-elective units in place of courses; a modeled relaxation of the same scenario with no extra electives, a bound only where the claim line says it was verified"))
+              else NoExtraElectives
+          histories = [(t, se) | (t, se, UseHistorical, _) <- schedules]
+          projection = case histories of
+            [] -> ExactSchedulesOnly
+            _ -> ProjectBySeason (M.fromList [(se, t) | (t, se) <- histories])
+          solverConfig = LpSolveConfig (oSolverCommand opts) (oSolverTimeLimit opts)
+          engine = case oEngine opts of
+            EngineLpSolveChoice -> EngineLpSolve solverConfig
+            EngineCbcChoice -> EngineCbc (CbcConfig (oCbcCommand opts) (oSolverTimeLimit opts) [])
+          sessionConfig = SessionConfig
+            { scHorizon = horizon
+            , scDegreeUnitFloor = floorAndScope
+            , scQualifyingEarnedUnits = qualifyingHalf
+            , scTermCapSource = capSource
+            , scClearedChecks = clearanceMap
+            , scDoubleCount = DoubleCountPolicy True S.empty []
+            , scElectives = electives
+            , scBareCoreqs = RejectUnverifiedBareCoreq
+            , scApplicability = applicability
+            , scAssumeListedSlotUnits = oAssumeListedSlotUnits opts
+            , scGradePolicy = GradePolicy False False False
+            , scAllowedStatuses = S.singleton OpenSection
+            , scTBAPolicy = RejectUnresolvedMeetings
+            , scOfferingProjection = projection
+            , scSolverConfig = solverConfig
+            }
+      result <- runSessionIterative engine (oTimeBudget opts) sessionConfig adapted
+      case sessionProblem result of
+        Right prob -> do
+          let unused = unusedClearances (adCatalog adapted) prob clearanceKeys'
+          if null unused
+            then pure ()
+            else die (unusedClearanceMessage (adCatalog adapted) unused)
+        Left _ -> pure ()
+
+      let header = runHeader opts programPath requirementsPath transcriptPath assumptionsPath
+                     scopeText floorHalf qualifyingHalf capLine horizon
+          meta = runMeta opts programPath requirementsPath transcriptPath assumptionsPath
+                   scopeText floorHalf qualifyingHalf capLine horizon
+      if oJson opts
+        then BL.putStrLn (encode (sessionValue meta result))
+        else TIO.putStrLn (header <> planSummary result)
+
+requireJust :: String -> Maybe a -> IO a
+requireJust flag = maybe (die (flag ++ " is required (see --help)")) pure
+
+capacityLine :: Capacity -> Text
+capacityLine capacity =
+  "cap: " <> case capUnits capacity of
+    Nothing -> "no Capacity estimate from the record"
+    Just u -> T.pack (show u) <> " units per term from Capacity (not a college limit)"
+  <> ": " <> T.pack (capNote capacity)
+
+engineLabel :: Opts -> Text
+engineLabel opts = case oEngine opts of
+  EngineLpSolveChoice -> "lp_solve"
+  EngineCbcChoice -> "cbc"
+
+engineCommand :: Opts -> FilePath
+engineCommand opts = case oEngine opts of
+  EngineLpSolveChoice -> oSolverCommand opts
+  EngineCbcChoice -> oCbcCommand opts
+
+solverLine :: Opts -> Text
+solverLine opts =
+  "  solver: " <> engineLabel opts <> " (" <> T.pack (engineCommand opts) <> "), per-call limit "
+    <> maybe "none" (T.pack . show) (oSolverTimeLimit opts)
+    <> ", global wall-clock budget " <> maybe "none" (T.pack . show) (oTimeBudget opts)
+    <> "; horizon search: iterative prefixes, units only after the minimum completion is proved"
+
+runHeader :: Opts -> FilePath -> FilePath -> FilePath -> Maybe FilePath -> Text -> HalfUnits -> HalfUnits
+          -> Text -> [HorizonTerm] -> Text
+runHeader opts programPath requirementsPath transcriptPath assumptionsPath scopeText floorHalf qualifyingHalf capLine horizon =
+  T.unlines
+    [ "plan-min"
+    , "  program: " <> T.pack programPath
+    , "  inputs: requirements=" <> T.pack requirementsPath
+        <> ", transcript=" <> T.pack transcriptPath
+        <> ", program=" <> T.pack programPath
+        <> ", assumptions=" <> maybe "none" T.pack assumptionsPath
+    , "  degree: floor " <> renderUnits floorHalf <> " units, scope " <> scopeText
+        <> ", qualifying earned " <> renderUnits qualifyingHalf <> " units"
+    , "  " <> capLine
+    , "  horizon: " <> renderHorizon horizon <> "; projected terms are course-list projections with no timetable"
+    , "  rules: open sections only; unresolved TBA meetings rejected; passing letter grades only "
+        <> "(P/CR, in-progress, D not counted); GE+major double counting allowed"
+    , "  scenario assumptions: --assume-transferable-counts " <> onOff (oAssumeTransferable opts)
+        <> " (degree floor); --assume-listed-slot-units " <> onOff (oAssumeListedSlotUnits opts)
+        <> " (unit-counted slots; full units assumed, caps and equivalency unverified)"
+    , solverLine opts
+    , "  credit: transcript and explicit assumptions only; not an official audit; no account, network, sign-in or registration"
+    ]
+
+renderHorizon :: [HorizonTerm] -> Text
+renderHorizon = T.intercalate ", "
+  . map (\h -> unTerm (htTerm h) <> (if htExact h then " (exact)" else " (projected)"))
+
+runMeta :: Opts -> FilePath -> FilePath -> FilePath -> Maybe FilePath -> Text -> HalfUnits -> HalfUnits
+        -> Text -> [HorizonTerm] -> Value
+runMeta opts programPath requirementsPath transcriptPath assumptionsPath scopeText floorHalf qualifyingHalf capLine horizon =
+  object
+    [ "program" .= T.pack programPath
+    , "inputs" .= object
+        [ "requirements" .= T.pack requirementsPath
+        , "transcript" .= T.pack transcriptPath
+        , "program" .= T.pack programPath
+        , "assumptions" .= maybe Null (String . T.pack) assumptionsPath
+        ]
+    , "degree" .= object
+        [ "floor_half_units" .= halfUnitsNumber floorHalf
+        , "scope" .= scopeText
+        , "qualifying_earned_half_units" .= halfUnitsNumber qualifyingHalf
+        ]
+    , "cap" .= object
+        [ "explicit" .= maybe False (const True) (oUnitCap opts)
+        , "text" .= capLine
+        ]
+    , "horizon" .= [ object ["term" .= unTerm (htTerm h), "exact" .= htExact h] | h <- horizon ]
+    , "rules" .= ("open sections only; unresolved TBA meetings rejected; passing letter grades only (P/CR, in-progress, D not counted); GE+major double counting allowed" :: Text)
+    , "solver" .= object
+        [ "engine" .= engineLabel opts
+        , "command" .= T.pack (engineCommand opts)
+        , "solver_time_limit_seconds" .= maybe Null (Number . realToFrac) (oSolverTimeLimit opts)
+        , "time_budget_seconds" .= maybe Null (Number . realToFrac) (oTimeBudget opts)
+        , "horizon_search" .= ("iterative-prefix" :: Text)
+        ]
+    , "scenario_assumptions" .= object
+        [ "assume_transferable_counts" .= oAssumeTransferable opts
+        , "assume_listed_slot_units" .= oAssumeListedSlotUnits opts
+        ]
+    , "credit_note" .= ("transcript and explicit assumptions only; not an official audit; no account, network, sign-in or registration" :: Text)
+    ]
+
+unusedClearanceMessage :: CatalogFacts -> [ClearanceKey] -> String
+unusedClearanceMessage facts keys =
+  "--clear key(s) not used by this plan: "
+    <> T.unpack (T.intercalate "; "
+        [ "'" <> unKey k <> "' (course: "
+            <> (if null owners then "(none)" else T.intercalate "," (map unCourse owners))
+            <> ")"
+        | k <- keys, let owners = clearanceOwners facts k
+        ])
+    <> ". Remove them or check the exact keys with --list-clearances."
+
+applyGrantAliases :: [(SlotId, SlotId)] -> Adapted -> Adapted
+applyGrantAliases aliases adapted =
+  adapted { adAssumptions = (adAssumptions adapted) { aaGrants = map remap (aaGrants (adAssumptions adapted)) } }
+  where
+    remap grant = case lookup (sgSlot grant) aliases of
+      Nothing -> grant
+      Just target -> grant
+        { sgSlot = target
+        , sgProvenance = FromScenario "grant-slot-alias"
+            (unSlot (sgSlot grant) <> " -> " <> unSlot target <> ": " <> renderProvenance (sgProvenance grant))
         }
-  result <- runSession sessionConfig adapted
-  if oJson opts
-    then BL.putStrLn (encode (sessionValue result))
-    else TIO.putStrLn (planSummary result)
 
 pathOr :: String -> Maybe FilePath -> Maybe FilePath -> IO FilePath
 pathOr flag explicit fromFixture = case explicit of
@@ -310,15 +326,61 @@ halfUnits what u =
 
 -- JSON ------------------------------------------------------------------------------------------------
 
-sessionValue :: SessionResult -> Value
-sessionValue result = object
+sessionValue :: Value -> SessionResult -> Value
+sessionValue meta result = object $
+  [ "meta" .= meta ] ++
   [ "diagnostics" .= [diagnosticName d | d <- sessionDiagnostics result]
   , "setup_errors" .= sessionSetupErrors result
   , "problem" .= problemValue (sessionProblem result)
   , "solve" .= maybe Null solveValue (sessionSolve result)
   , "checks" .= map checkValue (sessionChecks result)
   , "assumptions" .= map renderProvenance (sessionAssumptions result)
+  , "claim" .= claimValue result
+  , "slot_unit_assumptions" .= slotUnitValue result
   ]
+
+onOff :: Bool -> Text
+onOff b = if b then "on" else "off"
+
+claimValue :: SessionResult -> Value
+claimValue result = case (sessionClaim result, sessionSolve result) of
+  (Just claim, Just solved) -> object
+    [ "kind" .= (case claim of
+        ExactUnderAssumptions -> "optimal-under-stated-assumptions" :: Text
+        VerifiedRelaxation _ -> "verified-relaxation"
+        UnverifiedRelaxation _ -> "unverified-relaxation")
+    , "reference" .= (case claim of
+        VerifiedRelaxation ref -> String ref
+        _ -> Null)
+    , "unverified_reasons" .= (case claim of
+        UnverifiedRelaxation whys -> whys
+        _ -> [])
+    , "text" .= claimText claim (srOutcome solved)
+    ]
+  _ -> Null
+
+-- | Every listed-slot figure the model relied on, and exactly which ones each returned plan assigns.
+slotUnitValue :: SessionResult -> Value
+slotUnitValue result = object
+  [ "in_model" .= map one ambient
+  , "in_model_note" .= ("each figure shapes the feasible set the claim covers, whether or not a returned plan assigns it" :: Text)
+  , "exercised_by_plan" .=
+      [ object ["plan" .= checkLabel check, "assumptions" .= map key (exercisedSlotUnits ambient (checkPlan check))]
+      | check <- sessionChecks result ]
+  , "returned_plans_only" .= enumerationWarning
+  ]
+  where
+    ambient = sessionSlotUnitAssumptions result
+    key a = object ["slot" .= unSlot (suaSlot a), "course" .= unCourse (suaCourse a)]
+    one a = object
+      [ "slot" .= unSlot (suaSlot a)
+      , "course" .= unCourse (suaCourse a)
+      , "half_units" .= halfUnitsNumber (suaUnits a)
+      , "basis" .= (case suaBasis a of
+          FixedCatalogUnits -> "fixed-catalog-units" :: Text
+          TranscriptEarnedUnits -> "transcript-earned-units")
+      , "text" .= renderProvenance (suaProvenance a)
+      ]
 
 problemValue :: Show e => Either e Problem -> Value
 problemValue result = case result of
@@ -339,13 +401,19 @@ modelSizeValue prob =
 
 solveValue :: SolveResult -> Value
 solveValue solved = case srOutcome solved of
-  ProvenOptimal sol ties -> solvedValue (srModelKind solved) "proven-optimal" sol [("ties" :: Text, length ties)]
-  FeasibleNotProvenOptimal sol _ -> solvedValue (srModelKind solved) "feasible-not-proven-optimal" sol []
+  ProvenOptimal sol ties -> solvedValue (srModelKind solved) "proven-optimal" sol
+    [ ("plans_returned", Number (fromIntegral (1 + length ties)))
+    , ("other_plans_returned", Number (fromIntegral (length ties)))
+    , ("enumeration_complete", Null)
+    , ("enumeration_warning", String enumerationWarning)
+    ]
+  FeasibleNotProvenOptimal sol bounds -> solvedValue (srModelKind solved) "feasible-not-proven-optimal" sol
+    [("stop_reason", String (obStopReason bounds))]
   ProvenInfeasible reasons -> object ["outcome" .= ("proven-infeasible" :: Text), "model" .= renderModelKind (srModelKind solved), "reason" .= reasons]
   Unknown why -> object ["outcome" .= ("unknown" :: Text), "model" .= renderModelKind (srModelKind solved), "reason" .= why]
   SolverFailure why -> object ["outcome" .= ("solver-failure" :: Text), "model" .= renderModelKind (srModelKind solved), "reason" .= why]
 
-solvedValue :: ModelKind -> Text -> PlanSolution -> [(Text, Int)] -> Value
+solvedValue :: ModelKind -> Text -> PlanSolution -> [(Text, Value)] -> Value
 solvedValue kind tag sol extras = object $
   [ "outcome" .= tag
   , "model" .= renderModelKind kind
@@ -398,3 +466,6 @@ unSlot (SlotId t) = t
 
 unCrn :: Crn -> Text
 unCrn (Crn t) = t
+
+unKey :: ClearanceKey -> Text
+unKey (ClearanceKey t) = t

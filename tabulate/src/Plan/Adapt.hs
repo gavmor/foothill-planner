@@ -46,7 +46,7 @@ module Plan.Adapt
   , adaptAll
     -- * Pieces
   , adaptSchedules, adaptSection, adaptSlots, adaptTranscripts, adaptAssumptions
-  , heldFromTranscript, isDualEnrollmentSection
+  , heldFromTranscript, gradeCounts, isDualEnrollmentSection
     -- * Pure parsers
   , UnitsText (..), parseUnitsText, parseTransferability
   , parsePrereqClauses, parseCoreqRules, parseCreditExclusions
@@ -384,7 +384,10 @@ adaptSlots tbl sources = (reverse keptRev, concat (reverse diagsRev))
         slot = RequirementSlot
           { slotId = sid, slotLabel = label, slotGroup = grp
           , slotCodes = S.fromList (map (reAlias tbl) raws)
-          , slotMinCourses = maybe (Just (R.slCount s)) (const Nothing) minUnits, slotMinUnits = minUnits
+          , slotMinCourses = case R.slMinCourses s of
+              Just n -> Just n
+              Nothing -> maybe (Just (R.slCount s)) (const Nothing) minUnits
+          , slotMinUnits = minUnits
           , slotDistinctSubjects = R.slDistinct s, slotExcludedSubjects = S.empty
           , slotProvenance = prov }
         lowerLabel = asciiLower label
@@ -423,15 +426,17 @@ adaptTranscripts cfg catalogUnits inputs = (map fst rows, concatMap snd rows)
 -- course wins.
 heldFromTranscript :: GradePolicy -> [TranscriptRow] -> Map CourseId HeldCourse
 heldFromTranscript policy rows =
-  M.fromListWith (\_ old -> old) [(rowCourse r, HeldCourse (rowUnits r) (rowProvenance r)) | r <- rows, counts (rowGrade r)]
-  where
-    counts g = case g of
-      GradePassingLetter _ -> True
-      GradePassCredit _ -> countPassCredit policy
-      GradeInProgress -> countInProgress policy
-      GradeDLike _ -> countDGrades policy
-      GradeNonPassing _ -> False
-      GradeUnrecognized _ -> False
+  M.fromListWith (\_ old -> old) [(rowCourse r, HeldCourse (rowUnits r) (rowProvenance r)) | r <- rows, gradeCounts policy (rowGrade r)]
+
+-- | Whether the grade policy counts a transcript grade as completing the course.
+gradeCounts :: GradePolicy -> TranscriptGradeStatus -> Bool
+gradeCounts policy g = case g of
+  GradePassingLetter _ -> True
+  GradePassCredit _ -> countPassCredit policy
+  GradeInProgress -> countInProgress policy
+  GradeDLike _ -> countDGrades policy
+  GradeNonPassing _ -> False
+  GradeUnrecognized _ -> False
 
 -- Assumptions ----------------------------------------------------------------------------------------------------
 

@@ -4,6 +4,7 @@
 module Plan.Compile
   ( CompileError (..)
   , compileProblem
+  , unitRecordFor
   , verifyRelaxes
   ) where
 
@@ -63,9 +64,7 @@ compileProblem facts rawSlots scen = do
   let seeds = (S.unions (map slotCodes slots) `S.union` electiveSeeds) `S.difference` heldSet
       deps = closeDependencies facts scen heldSet seeds
       plannable = M.keysSet (dcPrereqs deps)
-      unitRec c = case M.lookup c held >>= hcUnits of
-        Just r -> Just r
-        Nothing -> M.lookup c (cfUnits facts)
+      unitRec = unitRecordFor facts held
       recOf c = maybe (Left (MissingCourseUnits c)) Right (unitRec c)
   plannableRecs <- traverse (\c -> (,) c <$> recOf c) (S.toList plannable)
   mapM_ (\(c, r) -> if curAttempted r < 0 || curEarned r < 0 then Left (NegativeUnits c) else Right ()) plannableRecs
@@ -80,7 +79,10 @@ compileProblem facts rawSlots scen = do
           (\c -> do
               let scope = ScopeSlot (slotId s)
                   err = UnknownSlotApplicability (slotId s) c
-              r <- maybe (Left (err "no unit record")) Right (unitRec c)
+                  noRecord
+                    | c `S.member` heldSet = "held with no unit record of its own; the catalog course's units are not used for it"
+                    | otherwise = "no unit record"
+              r <- maybe (Left (err noRecord)) Right (unitRec c)
               u <- applicable c scope r err
               Right ((slotId s, c), u))
           (S.toList (slotCodes s `S.intersection` (plannable `S.union` heldSet))))
@@ -134,6 +136,11 @@ compileProblem facts rawSlots scen = do
         _ -> Left (err (case other of
                           Just (UnknownApplicability why) -> why
                           _ -> "no applicability evidence for " <> T.pack (show scope)))
+
+-- | The unit record a course compiles with. A held course has only its own record: an assumed equivalent
+-- held with no units does not borrow the catalog course's figure, which would invent credit.
+unitRecordFor :: CatalogFacts -> Map CourseId HeldCourse -> CourseId -> Maybe CourseUnitRecord
+unitRecordFor facts held c = maybe (M.lookup c (cfUnits facts)) hcUnits (M.lookup c held)
 
 -- | Grants count toward a slot: fewer courses needed and, for a unit slot, only grants with stated units help.
 applyGrants :: [SlotGrant] -> [RequirementSlot] -> Either CompileError [RequirementSlot]

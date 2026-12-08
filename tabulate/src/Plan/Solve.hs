@@ -11,13 +11,18 @@ module Plan.Solve
   , defaultLpSolveConfig
   , lpSolveBackend
   , lpSolveBackendWith
+  , CbcConfig (..), defaultCbcConfig
+  , SolverEngine (..)
   , Model (..)
-  , buildModel
+  , buildModel, buildModelOn
   , modelSize
   , solveProblemWith
+  , HorizonCheck (..), HorizonAnswer (..)
+  , checkHorizon, searchHorizons, solveIterativeWith, solveIterativeWithBudget
+  , cbcBackend, cbcBackendWith, lpSolveIterativeBackend
   ) where
 
-import Control.Exception (SomeException, try)
+import Control.Exception (SomeException, evaluate, try)
 import Data.List (sortOn)
 import qualified Data.List.NonEmpty as NE
 import qualified Data.Map.Strict as M
@@ -26,9 +31,12 @@ import Data.Scientific (Scientific, toRealFloat)
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
+import Data.Time.Clock (UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
+import Numeric (showFFloat)
 import Numeric.Optimization.MIP (Solution (..), Status (..), (.<=.), (.==.), (.>=.))
 import qualified Numeric.Optimization.MIP as MIP
 import Numeric.Optimization.MIP.Solver.Base (IsSolver (..), SolveOptions (..))
+import Numeric.Optimization.MIP.Solver.CBC (CBC (..), cbc)
 import Numeric.Optimization.MIP.Solver.LPSolve (LPSolve (..), lpSolve)
 
 import Plan.Facts
@@ -52,6 +60,55 @@ lpSolveBackend = lpSolveBackendWith defaultLpSolveConfig
 
 lpSolveBackendWith :: LpSolveConfig -> SolverBackend
 lpSolveBackendWith cfg = SolverBackend "lp_solve" (solveProblemWith cfg)
+
+-- | How to invoke @cbc@. The default is MIP's own default command (@cbc@, no extra arguments), so this
+-- measures the default backend rather than a tuned one.
+data CbcConfig = CbcConfig
+  { cbcSolverCommand :: FilePath
+  , cbcTimeLimitSeconds :: Maybe Double
+  , cbcSolverArgs :: [String]
+  } deriving (Eq, Show)
+
+defaultCbcConfig :: CbcConfig
+defaultCbcConfig = CbcConfig "cbc" Nothing []
+
+data SolverEngine
+  = EngineLpSolve LpSolveConfig
+  | EngineCbc CbcConfig
+  deriving (Eq, Show)
+
+-- | The external command used to enforce a hard wall-clock limit. GNU coreutils' @timeout@ kills the
+-- child; MIP's own solver time limits are advisory, and CBC can overshoot its @sec@ substantially.
+hardTimeoutCommand :: FilePath
+hardTimeoutCommand = "timeout"
+
+engineTimeLimit :: SolverEngine -> Maybe Double
+engineTimeLimit (EngineLpSolve cfg) = lpTimeLimitSeconds cfg
+engineTimeLimit (EngineCbc cfg) = cbcTimeLimitSeconds cfg
+
+setEngineTimeLimit :: Maybe Double -> SolverEngine -> SolverEngine
+setEngineTimeLimit limit (EngineLpSolve cfg) = EngineLpSolve cfg {lpTimeLimitSeconds = limit}
+setEngineTimeLimit limit (EngineCbc cfg) = EngineCbc cfg {cbcTimeLimitSeconds = limit}
+
+minLimit :: Maybe Double -> Maybe Double -> Maybe Double
+minLimit Nothing y = y
+minLimit x Nothing = x
+minLimit (Just x) (Just y) = Just (min x y)
+
+showSeconds :: Double -> String
+showSeconds s = showFFloat (Just 3) (max 0.001 s) ""
+
+remainingSeconds :: Maybe UTCTime -> IO (Maybe Double)
+remainingSeconds Nothing = pure Nothing
+remainingSeconds (Just deadline) = do
+  now <- getCurrentTime
+  pure (Just (max 0 (realToFrac (diffUTCTime deadline now))))
+
+deadlineFrom :: Maybe Double -> IO (Maybe UTCTime)
+deadlineFrom Nothing = pure Nothing
+deadlineFrom (Just seconds) = do
+  now <- getCurrentTime
+  pure (Just (addUTCTime (realToFrac (max 0 seconds)) now))
 
 -- Model -----------------------------------------------------------------------------------------------
 
@@ -83,7 +140,12 @@ sumVars = foldl' (\e v -> e + MIP.varExpr v) 0
 -- | Pure translation of a 'Problem' into the MIP model of docs §6. Variables are named by indices so
 -- that course codes containing spaces never reach the MPS file.
 buildModel :: Problem -> Model
-buildModel prob = Model
+buildModel prob = buildModelOn (probTerms prob) prob
+
+-- | Build the model for a prefix of the term list. Term positions stay 1-based inside the prefix; the
+-- caller reconstructs against the full 'Problem', whose unused trailing terms become empty.
+buildModelOn :: [TermId] -> Problem -> Model
+buildModelOn terms prob = Model
   { modelProblem = mip
   , modelX = xVars
   , modelY = yVars
@@ -94,7 +156,6 @@ buildModel prob = Model
   , modelHorizon = terms
   }
   where
-    terms = probTerms prob
     nTerms = length terms
     held = M.keysSet (probHeld prob)
     -- A course can appear in a valid plan only when the Problem carries the units the validator reads.
@@ -295,16 +356,54 @@ buildModel prob = Model
 
 -- Solving ---------------------------------------------------------------------------------------------
 
-runSolver :: LpSolveConfig -> MIP.Problem Scientific -> IO (MIP.Solution Scientific)
-runSolver cfg p = solve (lpSolve {lpSolvePath = lpSolverCommand cfg})
-                        (MIP.def {solveTimeLimit = lpTimeLimitSeconds cfg}) p
+runSolverEngineHard :: Maybe Double -> SolverEngine -> MIP.Problem Scientific -> IO (MIP.Solution Scientific)
+runSolverEngineHard hard (EngineLpSolve cfg) p =
+  let base = lpSolve {lpSolvePath = lpSolverCommand cfg}
+      solver = case hard of
+        Nothing -> base
+        Just sec -> base
+          { lpSolvePath = hardTimeoutCommand
+          , lpSolveArgs = [showSeconds sec, lpSolverCommand cfg]
+          }
+  in solve solver (MIP.def {solveTimeLimit = lpTimeLimitSeconds cfg}) p
+runSolverEngineHard hard (EngineCbc cfg) p =
+  let base = cbc {cbcPath = cbcSolverCommand cfg, cbcArgs = cbcSolverArgs cfg}
+      solver = case hard of
+        Nothing -> base
+        Just sec -> base
+          { cbcPath = hardTimeoutCommand
+          , cbcArgs = [showSeconds sec, cbcSolverCommand cfg] ++ cbcSolverArgs cfg
+          }
+  in solve solver (MIP.def {solveTimeLimit = cbcTimeLimitSeconds cfg}) p
+
+-- | Run one solver call under the remaining global wall-clock budget and under the engine's per-solve
+-- limit, whichever is smaller. A finite limit is enforced by an external @timeout@ wrapper, so a solver
+-- that ignores its own soft limit (CBC can) is killed rather than allowed to overrun. The solution fields
+-- are forced inside the exception boundary because MIP's CBC parser can raise a lazy 'error' for a
+-- timeout header.
+runSolverSafeEngineAt :: Maybe UTCTime -> SolverEngine -> MIP.Problem Scientific -> IO (Either Text (MIP.Solution Scientific))
+runSolverSafeEngineAt deadline engine p = do
+  remaining <- remainingSeconds deadline
+  let limit = minLimit (engineTimeLimit engine) remaining
+  case limit of
+    Just sec | sec <= 0 -> pure (Left "global wall-clock budget exhausted")
+    _ -> do
+      let engine' = setEngineTimeLimit limit engine
+      r <- try (do
+        s <- runSolverEngineHard limit engine' p
+        _ <- evaluate (solStatus s)
+        _ <- evaluate (maybe 0 id (solObjectiveValue s))
+        _ <- evaluate (sum (M.elems (solVariables s)))
+        pure s) :: IO (Either SomeException (MIP.Solution Scientific))
+      pure $ case r of
+        Left e -> Left (T.pack (show e))
+        Right s -> Right s
+
+runSolverSafeEngine :: SolverEngine -> MIP.Problem Scientific -> IO (Either Text (MIP.Solution Scientific))
+runSolverSafeEngine = runSolverSafeEngineAt Nothing
 
 runSolverSafe :: LpSolveConfig -> MIP.Problem Scientific -> IO (Either Text (MIP.Solution Scientific))
-runSolverSafe cfg p = do
-  r <- try (runSolver cfg p) :: IO (Either SomeException (MIP.Solution Scientific))
-  pure $ case r of
-    Left e -> Left (T.pack (show e))
-    Right s -> Right s
+runSolverSafe = runSolverSafeEngine . EngineLpSolve
 
 sciToInt :: Scientific -> Int
 sciToInt s = round (toRealFloat s :: Double)
@@ -459,14 +558,14 @@ validateOutcome prob outcome = case outcome of
 
 -- | Enumerate the other optima after one has been proved. Each round adds a no-good cut over the
 -- chosen @(course, term)@ set; a round that proves a worse objective, or infeasibility, ends it.
-enumerateTies :: LpSolveConfig -> Problem -> Model -> Int -> Int
+enumerateTies :: Maybe UTCTime -> SolverEngine -> Problem -> Model -> Int -> Int
               -> MIP.Solution Scientific -> IO (Either Text [MIP.Solution Scientific])
-enumerateTies cfg prob model tstar ustar first = go (0 :: Int) [noGoodCut model first] []
+enumerateTies deadline engine prob model tstar ustar first = go (0 :: Int) [noGoodCut model first] []
   where
     go count cuts acc
       | count >= 100 = pure (Right (reverse acc))
       | otherwise = do
-          r <- runSolverSafe cfg (addCuts cuts (pass2Problem prob model tstar))
+          r <- runSolverSafeEngineAt deadline engine (addCuts cuts (pass2Problem prob model tstar))
           case r of
             Left _ -> pure (Right (reverse acc))
             Right s -> case solStatus s of
@@ -475,6 +574,233 @@ enumerateTies cfg prob model tstar ustar first = go (0 :: Int) [noGoodCut model 
                 | unitsOfSolution prob model s /= ustar -> pure (Right (reverse acc))
                 | otherwise -> go (count + 1) (noGoodCut model s : cuts) (s : acc)
               _ -> pure (Right (reverse acc))
+
+
+-- Iterative horizon -----------------------------------------------------------------------------------
+
+-- | What one prefix horizon proved. An unknown answer may still carry a feasible incumbent.
+data HorizonCheck
+  = HorizonInfeasible
+  | HorizonFeasible PlanSolution
+  | HorizonUnknown (Maybe PlanSolution) Text
+  | HorizonCheckFailure Text
+  deriving (Eq, Show)
+
+data HorizonAnswer
+  = HorizonsProven PlanSolution
+  | HorizonsCandidate PlanSolution Int Text
+  | HorizonsInfeasible
+  | HorizonsUnknown Text
+  | HorizonFailure Text
+  deriving (Eq, Show)
+
+data SearchState = SearchState
+  { ssLower :: Int
+  , ssCandidate :: Maybe PlanSolution
+  , ssChecked :: M.Map Int HorizonCheck
+  , ssUnknownReasons :: [Text]
+  }
+
+-- | Search prefix horizons. The invariant is that every horizon below 'ssLower' is proven infeasible;
+-- a feasible plan at completion @c@ is proven minimal only when @c - 1@ is below that bound or is itself
+-- checked infeasible. A feasible plan may finish earlier than the horizon it was found in.
+searchHorizons :: (Int -> IO HorizonCheck) -> Int -> IO HorizonAnswer
+searchHorizons check n = go 0 (SearchState 0 Nothing M.empty [])
+  where
+    go k st
+      | k > n = finish st
+      | k < ssLower st = go (ssLower st) st
+      | otherwise = case M.lookup k (ssChecked st) of
+          Just hc -> step k hc st
+          Nothing -> do
+            hc <- check k
+            let st' = st { ssChecked = M.insert k hc (ssChecked st) }
+            step k hc st'
+
+    step _ (HorizonCheckFailure err) _ = pure (HorizonFailure err)
+    step k HorizonInfeasible st = case ssCandidate st of
+      Just c | solCompletionQuarter c <= k ->
+        pure (HorizonFailure "an infeasible horizon contradicts a feasible incumbent")
+      _ ->
+        let st' = st { ssLower = max (ssLower st) (k + 1) }
+        in case ssCandidate st' of
+             Just c
+               | solCompletionQuarter c == ssLower st' -> pure (HorizonsProven c)
+               | solCompletionQuarter c < ssLower st' ->
+                   pure (HorizonFailure "a feasible plan contradicts a proven infeasible horizon")
+             _ -> go (k + 1) st'
+    step _ (HorizonFeasible plan) st = candidateStep plan st
+    step k (HorizonUnknown mplan reason) st = case mplan of
+      Just plan -> candidateStep plan st { ssUnknownReasons = reason : ssUnknownReasons st }
+      Nothing -> case ssCandidate st of
+        Just c
+          | solCompletionQuarter c - 1 == k ->
+              pure (HorizonsCandidate c (ssLower st) (horizonUnknown (k + 1) reason))
+          | k >= solCompletionQuarter c -> candidateStep c st
+        _ -> go (k + 1) st { ssUnknownReasons = reason : ssUnknownReasons st }
+
+    candidateStep plan st =
+      let planK = solCompletionQuarter plan
+          c = case ssCandidate st of
+                Nothing -> planK
+                Just old -> min planK (solCompletionQuarter old)
+          cand = case ssCandidate st of
+                   Nothing -> plan
+                   Just old | solCompletionQuarter old <= planK -> old
+                            | otherwise -> plan
+          st' = st { ssCandidate = Just cand }
+      in if c == 0 || c == ssLower st'
+           then pure (HorizonsProven cand)
+           else if c < ssLower st'
+             then pure (HorizonFailure "a feasible plan contradicts a proven infeasible horizon")
+             else case M.lookup (c - 1) (ssChecked st') of
+             Just HorizonInfeasible -> pure (HorizonsProven cand)
+             Just (HorizonFeasible p)
+               | solCompletionQuarter p >= c ->
+                   pure (HorizonFailure "a checked sub-horizon plan does not improve the candidate")
+               | otherwise -> candidateStep p st'
+             Just (HorizonUnknown (Just p) _)
+               | solCompletionQuarter p >= c ->
+                   pure (HorizonFailure "a checked sub-horizon incumbent does not improve the candidate")
+               | otherwise -> candidateStep p st'
+             Just (HorizonUnknown Nothing reason) ->
+               pure (HorizonsCandidate cand (ssLower st') (horizonUnknown (c - 1) reason))
+             Just (HorizonCheckFailure err) -> pure (HorizonFailure err)
+             Nothing -> go (c - 1) st'
+
+    finish st = case ssCandidate st of
+      Just c
+        | solCompletionQuarter c == 0 || solCompletionQuarter c == ssLower st ->
+            pure (HorizonsProven c)
+        | solCompletionQuarter c < ssLower st ->
+            pure (HorizonFailure "a feasible plan contradicts a proven infeasible horizon")
+        | otherwise -> case M.lookup (solCompletionQuarter c - 1) (ssChecked st) of
+            Just HorizonInfeasible -> pure (HorizonsProven c)
+            Just (HorizonFeasible p)
+              | solCompletionQuarter p >= solCompletionQuarter c ->
+                  pure (HorizonFailure "a checked sub-horizon plan does not improve the candidate")
+              | otherwise -> candidateStep p st
+            Just (HorizonUnknown (Just p) _)
+              | solCompletionQuarter p >= solCompletionQuarter c ->
+                  pure (HorizonFailure "a checked sub-horizon incumbent does not improve the candidate")
+              | otherwise -> candidateStep p st
+            Just (HorizonUnknown Nothing reason) ->
+              pure (HorizonsCandidate c (ssLower st) (horizonUnknown (solCompletionQuarter c - 1) reason))
+            Just (HorizonCheckFailure err) -> pure (HorizonFailure err)
+            Nothing -> go (solCompletionQuarter c - 1) st
+      Nothing
+        | ssLower st > n -> pure HorizonsInfeasible
+        | (reason : _) <- ssUnknownReasons st -> pure (HorizonsUnknown reason)
+        | otherwise -> pure HorizonsInfeasible
+
+    horizonUnknown k reason = "horizon " <> T.pack (show k) <> " unknown: " <> reason
+
+-- | Check whether any plan finishes within the first @k@ terms. The model is built for the prefix only;
+-- reconstruction still uses the full 'Problem', so the returned plan has the full term list.
+checkHorizon :: Maybe UTCTime -> SolverEngine -> Problem -> Int -> IO HorizonCheck
+checkHorizon deadline engine prob k = do
+  let model = buildModelOn (take k (probTerms prob)) prob
+      classify sol = case reconstructSolution prob model sol of
+        Left err -> pure (HorizonCheckFailure err)
+        Right plan
+          | solCompletionQuarter plan > k ->
+              pure (HorizonCheckFailure "a plan claims a completion beyond its horizon")
+          | otherwise -> case checkPlan prob plan of
+              Left err -> pure (HorizonCheckFailure err)
+              Right () -> pure (HorizonFeasible plan)
+  r <- runSolverSafeEngineAt deadline engine (pass1Problem model)
+  case r of
+    Left err -> pure (HorizonUnknown Nothing ("solver failed: " <> err))
+    Right sol -> case solStatus sol of
+      StatusInfeasible -> pure HorizonInfeasible
+      StatusOptimal -> classify sol
+      StatusFeasible -> classify sol
+      StatusUnknown
+        | not (hasIncumbent sol) ->
+            pure (HorizonUnknown Nothing "solver returned unknown with no incumbent")
+        | otherwise -> case reconstructSolution prob model sol of
+            Left _ -> pure (HorizonUnknown Nothing "solver returned an incumbent that cannot be reconstructed")
+            Right plan
+              | solCompletionQuarter plan > k ->
+                  pure (HorizonUnknown Nothing "an incumbent claims a completion beyond its horizon")
+              | otherwise -> case checkPlan prob plan of
+                  Left _ -> pure (HorizonUnknown Nothing "solver returned an incumbent the validator rejects")
+                  Right () -> pure (HorizonUnknown (Just plan) "solver stopped before proving feasibility")
+      _ -> pure (HorizonUnknown Nothing ("solver returned " <> T.pack (show (solStatus sol))))
+
+-- | Two-pass driver over the iterative proof: establish the minimal completion quarter first, then and
+-- only then minimise attempted units at that quarter. The optional budget is a wall-clock cap for the
+-- whole search, including every horizon check and tie-enumeration solve.
+solveIterativeWithBudget :: Maybe Double -> SolverEngine -> Problem -> IO SolveResult
+solveIterativeWithBudget budget engine prob = do
+  deadline <- deadlineFrom budget
+  answer <- searchHorizons (checkHorizon deadline engine prob) (length (probTerms prob))
+  outcome <- case answer of
+    HorizonFailure err -> pure (SolverFailure err)
+    HorizonsProven plan -> finishProven deadline engine prob plan
+    HorizonsCandidate plan lower reason ->
+      pure (validateOutcome prob (FeasibleNotProvenOptimal plan
+        (OptimalityBounds (Just lower) Nothing reason)))
+    HorizonsInfeasible -> pure (ProvenInfeasible ["no plan within the horizon meets every requirement"])
+    HorizonsUnknown reason -> pure (Unknown reason)
+  pure SolveResult
+    { srModelKind = probModelKind prob
+    , srAssumptions = probAssumptions prob
+    , srOutcome = outcome
+    }
+
+solveIterativeWith :: SolverEngine -> Problem -> IO SolveResult
+solveIterativeWith = solveIterativeWithBudget Nothing
+
+finishProven :: Maybe UTCTime -> SolverEngine -> Problem -> PlanSolution -> IO SolveOutcome
+finishProven deadline engine prob incumbent = do
+  let c = solCompletionQuarter incumbent
+      model = buildModelOn (take c (probTerms prob)) prob
+      fallback reason = validateOutcome prob
+        (FeasibleNotProvenOptimal incumbent (OptimalityBounds (Just c) Nothing reason))
+  r <- runSolverSafeEngineAt deadline engine (pass2Problem prob model c)
+  case r of
+    Left err -> pure (fallback ("phase 2 solver failed: " <> err))
+    Right sol -> case solStatus sol of
+      StatusInfeasible -> pure (fallback "phase 2 model is infeasible after phase 1 proved a plan")
+      StatusOptimal -> case reconstructSolution prob model sol of
+        Left err -> pure (SolverFailure err)
+        Right main
+          | solCompletionQuarter main /= c ->
+              pure (SolverFailure "phase 2 plan completion differs from the proven horizon")
+          | otherwise -> do
+              let ustar = unitsOfSolution prob model sol
+              tiesE <- enumerateTies deadline engine prob model c ustar sol
+              case tiesE of
+                Left err -> pure (SolverFailure err)
+                Right tieSols -> case traverse (reconstructSolution prob model) tieSols of
+                  Left err -> pure (SolverFailure err)
+                  Right ties ->
+                    let unique = dedupPlans ties
+                        wrong = [p | p <- unique
+                                   , (solCompletionQuarter p, solAttemptedUnits p) /= (c, HalfUnits ustar)]
+                    in case [e | p <- unique, Left e <- [checkPlan prob p]] of
+                         (e : _) -> pure (SolverFailure e)
+                         [] -> case wrong of
+                           (_ : _) -> pure (SolverFailure "a tie does not have the proven optimum")
+                           [] -> pure (validateOutcome prob (ProvenOptimal main unique))
+      _ -> case reconstructSolution prob model sol of
+        Right main
+          | hasIncumbent sol
+          , solCompletionQuarter main == c
+          , checkPlan prob main == Right () ->
+              pure (validateOutcome prob (FeasibleNotProvenOptimal main
+                (OptimalityBounds (Just c) Nothing "phase 2 stopped before proving minimal units")))
+        _ -> pure (fallback "phase 2 stopped before proving minimal units")
+
+cbcBackend :: SolverBackend
+cbcBackend = cbcBackendWith defaultCbcConfig
+
+cbcBackendWith :: CbcConfig -> SolverBackend
+cbcBackendWith cfg = SolverBackend "cbc" (solveIterativeWith (EngineCbc cfg))
+
+lpSolveIterativeBackend :: SolverBackend
+lpSolveIterativeBackend = SolverBackend "lp_solve-iterative" (solveIterativeWith (EngineLpSolve defaultLpSolveConfig))
 
 solveProblemWith :: LpSolveConfig -> Problem -> IO SolveResult
 solveProblemWith cfg prob = do
@@ -510,7 +836,7 @@ run cfg prob model = do
                       pure (SolverFailure "the solved completion quarter does not match the plan")
                   | otherwise -> do
                       let ustar = unitsOfSolution prob model s2
-                      tiesE <- enumerateTies cfg prob model tstar ustar s2
+                      tiesE <- enumerateTies Nothing (EngineLpSolve cfg) prob model tstar ustar s2
                       case tiesE of
                         Left err -> pure (SolverFailure err)
                         Right tiesSol -> case traverse (reconstructSolution prob model) tiesSol of

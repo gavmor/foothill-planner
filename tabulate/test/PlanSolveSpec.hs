@@ -9,6 +9,7 @@ import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
+import Data.Time.Clock (diffUTCTime, getCurrentTime)
 import System.Directory (findExecutable)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertEqual, assertFailure, testCase, (@?=))
@@ -235,6 +236,47 @@ withSolver act = do
     Nothing -> putStrLn "SKIP: lp_solve not found; skipping a solver test (the guard test reports the missing solver)"
     Just path -> act defaultLpSolveConfig { lpSolverCommand = path }
 
+
+withCbc :: (CbcConfig -> IO ()) -> Assertion
+withCbc act = do
+  found <- findExecutable "cbc"
+  case found of
+    Nothing -> putStrLn "SKIP: cbc not found; skipping a CBC test"
+    Just path -> act defaultCbcConfig { cbcSolverCommand = path }
+
+iterativeOptimum :: SolverEngine -> Problem -> (Int, HalfUnits) -> Assertion
+iterativeOptimum engine p want = do
+  r <- solveIterativeWith engine p
+  case srOutcome r of
+    ProvenOptimal s ties -> do
+      assertEqual "iterative optimum (quarters, half-units)" want (solCompletionQuarter s, solAttemptedUnits s)
+      mapM_ (\x -> do
+               assertEqual "a tie has the same optimum" want (solCompletionQuarter x, solAttemptedUnits x)
+               validateSolution p x @?= Right ()) (s : ties)
+    other -> assertFailure ("expected a proven optimum, got " ++ show other)
+
+iterativeInfeasible :: SolverEngine -> Problem -> Assertion
+iterativeInfeasible engine p = do
+  r <- solveIterativeWith engine p
+  case srOutcome r of
+    ProvenInfeasible _ -> pure ()
+    other -> assertFailure ("expected infeasible, got " ++ show other)
+
+withPython :: (FilePath -> IO ()) -> Assertion
+withPython act = do
+  py <- findExecutable "python3"
+  case py of
+    Just pyPath -> act pyPath
+    Nothing -> putStrLn "SKIP: python3 not found; skipping the CBC lazy-parse test"
+
+withFakeChild :: (FilePath -> IO ()) -> Assertion
+withFakeChild act = do
+  py <- findExecutable "python3"
+  timeoutCommand <- findExecutable "timeout"
+  case (py, timeoutCommand) of
+    (Just pyPath, Just _) -> act pyPath
+    _ -> putStrLn "SKIP: python3/timeout not found; skipping the child-process budget test"
+
 backendOptimum :: Problem -> (Int, HalfUnits) -> Assertion
 backendOptimum p want = withSolver $ \cfg -> do
   r <- solveProblemWith cfg p
@@ -336,6 +378,91 @@ planSolveTests = testGroup "MIP solver backend"
       , testCase "syn-05b" $ crossCheck (syn05 [y1Sec] False) (2, 20)
       , testCase "syn-06b" $ crossCheck (syn06 [(el1, 6), (el2, 10)] False) (1, 18)
       , testCase "syn-06c" $ crossCheck (syn06 [] True) (1, 16)
+      ]
+  , testGroup "iterative horizon driver"
+      [ testCase "iterative lp_solve matches syn-01's three optima" $ withSolver $ \cfg -> do
+          r <- solveIterativeWith (EngineLpSolve cfg) syn01
+          case srOutcome r of
+            ProvenOptimal s ties -> do
+              assertEqual "optimum" (3, 40) (solCompletionQuarter s, solAttemptedUnits s)
+              assertEqual "optima" 3 (1 + length ties)
+              mapM_ (\x -> validateSolution syn01 x @?= Right ()) (s : ties)
+            other -> assertFailure ("expected a proven optimum, got " ++ show other)
+      , testCase "iterative syn-02 keeps the seasonal gap empty" $ withSolver $ \cfg -> do
+          r <- solveIterativeWith (EngineLpSolve cfg) syn02
+          case srOutcome r of
+            ProvenOptimal s _ -> do
+              assertEqual "optimum" (3, 20) (solCompletionQuarter s, solAttemptedUnits s)
+              assertEqual "courses per term" [1, 0, 1] (map (length . ptCourses) (solTerms s))
+              validateSolution syn02 s @?= Right ()
+            other -> assertFailure ("expected a proven optimum, got " ++ show other)
+      , testCase "iterative lp_solve matches syn-03b" $ withSolver $ \cfg ->
+          iterativeOptimum (EngineLpSolve cfg) (syn03 False) (3, 38)
+      , testCase "iterative syn-06a is infeasible" $ withSolver $ \cfg ->
+          iterativeInfeasible (EngineLpSolve cfg) (syn06 [] False)
+      , testCase "iterative syn-06c minimises units after proving the horizon" $ withSolver $ \cfg ->
+          iterativeOptimum (EngineLpSolve cfg) (syn06 [] True) (1, 16)
+      , testCase "K=0: an empty requirement set is proven at quarter 0" $ withSolver $ \cfg -> do
+          let p = problem 3 20 [] []
+          r <- solveIterativeWith (EngineLpSolve cfg) p
+          case srOutcome r of
+            ProvenOptimal s _ -> do
+              assertEqual "completion" 0 (solCompletionQuarter s)
+              assertEqual "attempted units" 0 (solAttemptedUnits s)
+              validateSolution p s @?= Right ()
+            other -> assertFailure ("expected a proven optimum, got " ++ show other)
+      , testCase "an incumbent may finish before the checked horizon" $ withSolver $ \cfg -> do
+          let p = problem 3 20 [(course "A 1", 10)] [slot "s" GE [course "A 1"]]
+          h <- checkHorizon Nothing (EngineLpSolve cfg) p 3
+          case h of
+            HorizonFeasible s -> do
+              assertEqual "completion" 1 (solCompletionQuarter s)
+              validateSolution p s @?= Right ()
+            other -> assertFailure ("expected a feasible incumbent, got " ++ show other)
+      , testCase "units are minimised only after the horizon proof" $ withSolver $ \cfg -> do
+          let a = course "A 1"
+              b = course "B 1"
+              p = problem 1 20 [(a, 10), (b, 6)] [slot "s" GE [a, b]]
+          r <- solveIterativeWith (EngineLpSolve cfg) p
+          case srOutcome r of
+            ProvenOptimal s _ -> do
+              assertEqual "attempted units" 6 (solAttemptedUnits s)
+              assertEqual "only the lighter alternative" (S.singleton b) (coursesOf s)
+              validateSolution p s @?= Right ()
+            other -> assertFailure ("expected a proven optimum, got " ++ show other)
+      , testCase "iterative CBC matches syn-01" $ withCbc $ \cfg ->
+          iterativeOptimum (EngineCbc cfg) syn01 (3, 40)
+      , testCase "an exhausted global budget is unknown, not a crash" $ do
+          r <- solveIterativeWithBudget (Just 0) (EngineLpSolve defaultLpSolveConfig) syn01
+          case srOutcome r of
+            Unknown _ -> pure ()
+            other -> assertFailure ("expected unknown at a zero budget, got " ++ show other)
+      , testCase "a CBC lazy solution parse error becomes Unknown" $ withPython $ \py -> do
+          let fake = defaultCbcConfig
+                { cbcSolverCommand = py
+                , cbcSolverArgs =
+                    [ "-c"
+                    , "import sys; open(sys.argv[-1],'w').write('Stopped on time (no integer solution - continuous used) - objective value 0\\n')"
+                    ]
+                }
+          r <- solveIterativeWith (EngineCbc fake) syn01
+          case srOutcome r of
+            Unknown why -> assertBool ("parse error surfaced: " ++ T.unpack why) ("parse" `T.isInfixOf` T.toLower why)
+            other -> assertFailure ("expected Unknown from a malformed CBC solution, got " ++ show other)
+      , testCase "a global wall-clock budget kills a child solver" $ withFakeChild $ \py -> do
+          let fake = defaultCbcConfig
+                { cbcSolverCommand = py
+                , cbcSolverArgs = ["-c", "import time; time.sleep(30)"]
+                }
+          started <- getCurrentTime
+          r <- solveIterativeWithBudget (Just 0.4) (EngineCbc fake) syn01
+          finished <- getCurrentTime
+          assertBool "the child was killed near the budget" (diffUTCTime finished started < 5)
+          case srOutcome r of
+            ProvenOptimal _ _ -> assertFailure "claimed an optimum with a sleeping solver"
+            FeasibleNotProvenOptimal _ _ -> pure ()
+            Unknown _ -> pure ()
+            other -> assertFailure ("unexpected outcome with a sleeping solver: " ++ show other)
       ]
   , testGroup "ties and statuses"
       [ testCase "syn-01 has exactly three course-schedule optima" $ withSolver $ \cfg -> do

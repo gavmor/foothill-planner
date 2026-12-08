@@ -6,8 +6,8 @@
 -- ("Select 15 units from the following:", "And complete one course from List B:") becomes one slot
 -- holding every listed code. The block's class count comes from the units the page prints in its own
 -- Units column, converted at 5 units per class rounded up, and falls back to the figure in the prose
--- when the column is blank. A block the prose counts in units also records that figure, exactly, as
--- the slot's @min_units@ (the lower bound of a range such as "16-18 units").
+-- when the column is blank. Unit choices record their requested floor. A multi-course List choice
+-- with a printed range also records its block-wide lower bound and its explicit course floor.
 --
 -- A block ends at the next choice block, or at a course the page does not indent: the catalog indents
 -- every course a block lists, so a flush course is a required course again ('pageRows' keeps that
@@ -201,13 +201,21 @@ walk a prev (r : rest)
             (Just u, _) -> classesFor u
             (Nothing, AskUnits u) -> classesFor (fromRational u)
             (Nothing, AskCourses n) -> n
-          minUnits = case ask of
-            AskUnits u -> Just u
-            AskCourses _ -> Nothing
           each = case ask of
             AskCourses n | "each area" `isInfixOf` map toLower l -> Just n
             _ -> Nothing
-          s = Slot ("select-" ++ show k) l "major" count False [] Nothing minUnits
+          minUnits = case ask of
+            AskUnits u -> Just u
+            AskCourses n | n > 1, isNothing each, "from list " `isInfixOf` map toLower l ->
+              case rest of
+                nx : _ | '-' `elem` lnText nx, isJust (unitsValue (lnText nx)) ->
+                  decimal (takeWhile (/= '-') (lnText nx))
+                _ -> Nothing
+            _ -> Nothing
+          minCourses = case (ask, minUnits) of
+            (AskCourses n, Just _) -> Just n
+            _ -> Nothing
+          s = Slot ("select-" ++ show k) l "major" count False [] Nothing minUnits minCourses
           a' = charge printed (closeBlock a) { block = Just (Block s each [] False), nSelect = k }
       in walk a' (Just l) rest
   | Just b <- block a, isJust (bkEach b), not (lnIndented r), Just i <- areaLine l =
@@ -231,7 +239,7 @@ walk a prev (r : rest)
       [] -> b { bkSlot = addCode (bkSlot b), bkLoose = True }
     standalone own acc
       | prev == Just "or", s : ss <- slots acc = acc { slots = addCode s : ss }
-      | otherwise = charge own acc { slots = Slot (filter (/= ' ') (map toLower l)) ("Required: " ++ l) "major" 1 False [l] Nothing Nothing : slots acc }
+      | otherwise = charge own acc { slots = Slot (filter (/= ' ') (map toLower l)) ("Required: " ++ l) "major" 1 False [l] Nothing Nothing Nothing : slots acc }
 
 -- | Finish the open choice block, if any: one slot, or one per area when the areas are unambiguous.
 closeBlock :: Acc -> Acc
@@ -255,13 +263,13 @@ declaredUnits ls = case mapMaybe match ls of
   [] -> "?"
   where
     match l = case [(k, r) | k <- ["Major", "Certificate", "Total", "Units"], Just r <- [stripPrefix (k ++ ":") l]] of
-      (k, r) : _ -> let ds = takeWhile isDigit (dropWhile (== ' ') r) in if null ds then Nothing else Just (k ++ " " ++ ds)
+      (k, r) : _ -> let ds = takeWhile (\c -> isDigit c || c == '-') (dropWhile (== ' ') r) in if null ds then Nothing else Just (k ++ " " ++ ds)
       [] -> Nothing
 
 -- | The numeric part of 'declaredUnits', when the page states one.
 declaredTotal :: [String] -> Maybe Double
 declaredTotal ls = case words (declaredUnits ls) of
-  [_, n] | all isDigit n, not (null n) -> Just (fromInteger (read n))
+  [_, n] | let lo = takeWhile (/= '-') n, not (null lo), all isDigit lo -> Just (fromInteger (read lo))
   _ -> Nothing
 
 -- | "29" rather than "29.0"; halves are kept.
@@ -311,17 +319,29 @@ programDocumentNamed slug title source fetched ls = do
   if null sl then Left "no course list found" else Right ()
   let check = unitCheck (declaredTotal texts) parsed blank
   pure Program
-    { pgDocument = object
+    { pgDocument = object $
         [ "program" .= slug, "title" .= fromMaybe (defaultTitle slug) title, "source" .= source
         , "fetched" .= formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00" fetched
         , "declared_units" .= declaredUnits texts, "parsed_units" .= parsed, "unit_check" .= check
         , "slots" .= sl ]
+        ++ ["catalog_year" .= year | Just year <- [catalogYear texts]]
     , pgSlots = sl
     , pgCheck = check
     }
   where
     texts = map lnText ls
     defaultTitle = unwords . words . map (\c -> if c == '-' then ' ' else c)
+
+-- | Edition printed by the catalog sidebar, not a student's catalog rights.
+catalogYear :: [String] -> Maybe String
+catalogYear = listToMaybe . mapMaybe edition
+  where
+    edition s = case words s of
+      [year, "Edition"]
+        | let (a, suffix) = break (== '-') year
+        , '-' : b <- suffix
+        , length a == 4, length b == 4, all isDigit (a ++ b) -> Just year
+      _ -> Nothing
 
 -- | Fetch (or read) a program page and write data/programs/<slug>.json.
 ingestCatalog :: String -> FilePath -> Maybe String -> IO ()

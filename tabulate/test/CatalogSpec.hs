@@ -125,6 +125,7 @@ catalogTests = testGroup "catalog degree pages"
               (encode (object
                 [ "program" .= ("engineering" :: String), "title" .= ("engineering" :: String)
                 , "source" .= engineeringUrl
+                , "catalog_year" .= ("2026-2027" :: String)
                 , "fetched" .= fetchedText, "declared_units" .= ("Major 73" :: String)
                 , "parsed_units" .= (73 :: Double), "unit_check" .= pgCheck pg
                 , "slots" .= pgSlots pg ]))
@@ -146,8 +147,14 @@ catalogTests = testGroup "catalog degree pages"
                       , f "Select 4.5 units from the following:", f "4.5", blockLine "MUS 1", blockLine "MUSIC", blockLine "MUS 2", blockLine "MUSIC AGAIN" ]
           assertEqual "count and min_units" [("select-1", 4, Just 16), ("select-2", 1, Just (9 / 2))]
             [(slId s, slCount s, slMinUnits s) | s <- ss]
+      , testCase "a multi-course list range supplies both independent minima" $ do
+          let html = "<table><caption>Course List</caption><tr><td colspan=\"2\"><span>Complete four courses from List A:</span></td><td class=\"hourscol\">16-18</td></tr><tr><td><div class=\"blockindent\">THTR 20B</div></td><td>ACTING II</td><td></td></tr><tr><td><div class=\"blockindent\">THTR 42</div></td><td>DESIGN</td><td></td></tr><tr><td>Total Units</td><td>28-32</td></tr></table>"
+          ss <- either (assertFailure . show) (pure . (\(s, _, _) -> s)) (parseCatalog (pageRows html))
+          assertEqual "explicit course and unit minima" [(4, Just 4, Just 16, ["THTR 20B", "THTR 42"])]
+            [(slCount s, slMinCourses s, slMinUnits s, slCodes s) | s <- ss]
+          assertEqual "both minima survive JSON" (Right ss) (eitherDecode (encode ss))
       , testCase "a min_units survives the JSON the file holds; a slot without one has no key" $ do
-          let unitSlot = Slot "select-1" "Select 4.5 units from the following:" "major" 1 False ["MUS 1"] Nothing (Just (9 / 2))
+          let unitSlot = Slot "select-1" "Select 4.5 units from the following:" "major" 1 False ["MUS 1"] Nothing (Just (9 / 2)) Nothing
               plain = unitSlot { slMinUnits = Nothing }
           assertEqual "round trip" (Right [unitSlot, plain]) (eitherDecode (encode [unitSlot, plain]))
           assertEqual "no key" (encode (object
