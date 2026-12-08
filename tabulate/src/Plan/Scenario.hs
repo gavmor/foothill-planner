@@ -22,7 +22,7 @@ data Scenario = Scenario
   , scenHeldCourses :: Map CourseId HeldCourse
   , scenSlotGrants :: [SlotGrant]
   , scenQualifyingEarnedUnits :: (HalfUnits, Provenance)
-  , scenDegreeUnitFloor :: Maybe HalfUnits
+  , scenDegreeUnitFloor :: Maybe (HalfUnits, UnitScope)   -- ^ the floor, and whose units count toward it
   , scenTermCaps :: Map TermId TermCapSource
   , scenClearedChecks :: Map ClearanceKey Provenance
   , scenAllowedStatuses :: Set SectionEligibility
