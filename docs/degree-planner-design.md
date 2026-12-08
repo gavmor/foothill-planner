@@ -125,7 +125,8 @@ Classification rules:
 - `ONLINE in person exams` adds an unresolved exam component.
 - A non-online TBA row, a timed row without parsed weekdays, and an empty meeting list under any modality but fully asynchronous are unresolved.
 - Two sections conflict only when some pair of timed blocks overlaps in date range, weekday and time. Half-quarter sections in different halves do not conflict.
-- High-school dual-enrollment sections (`-…D` section suffix, a high-school room code, `0 of 0` seats) are always dropped.
+- High-school dual-enrollment sections (`-…D` section suffix, or a meeting in a configured high-school room) are always dropped. Nothing else marks a section as dual enrollment.
+- A section whose seats read `0 of 0 seats` (and is not dual enrollment) is closed, with a zero-capacity diagnostic: it has no enrollable seats, which says nothing about high school.
 
 ### Prerequisites, corequisites and exclusions
 
