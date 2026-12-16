@@ -244,6 +244,13 @@ withCbc act = do
     Nothing -> putStrLn "SKIP: cbc not found; skipping a CBC test"
     Just path -> act defaultCbcConfig { cbcSolverCommand = path }
 
+withHighs :: (HighsConfig -> IO ()) -> Assertion
+withHighs act = do
+  found <- findExecutable "highs"
+  case found of
+    Nothing -> putStrLn "SKIP: highs not found; skipping a HiGHS test (`mise install` provides it)"
+    Just path -> act defaultHighsConfig { highsSolverCommand = path }
+
 iterativeOptimum :: SolverEngine -> Problem -> (Int, HalfUnits) -> Assertion
 iterativeOptimum engine p want = do
   r <- solveIterativeWith engine p
@@ -415,10 +422,22 @@ planSolveTests = testGroup "MIP solver backend"
           let p = problem 3 20 [(course "A 1", 10)] [slot "s" GE [course "A 1"]]
           h <- checkHorizon Nothing (EngineLpSolve cfg) p 3
           case h of
-            HorizonFeasible s -> do
+            HorizonOptimal s -> do
               assertEqual "completion" 1 (solCompletionQuarter s)
               validateSolution p s @?= Right ()
-            other -> assertFailure ("expected a feasible incumbent, got " ++ show other)
+            other -> assertFailure ("expected a plan, got " ++ show other)
+      , testCase "a proven lower bound on the completion quarter leaves the whole horizon's optimum unchanged" $ withSolver $ \cfg -> do
+          -- syn-01 completes in 3 quarters at the soonest. Told that nothing finishes in fewer than 2, or
+          -- in fewer than 3, the solve of the whole horizon must still return a valid 3-quarter plan.
+          let n = length (probTerms syn01)
+              bounded lower = do
+                h <- checkHorizonFrom lower Nothing (EngineLpSolve cfg) syn01 n
+                case h of
+                  HorizonOptimal s -> do
+                    assertEqual ("completion, bounded below by " ++ show lower) 3 (solCompletionQuarter s)
+                    validateSolution syn01 s @?= Right ()
+                  other -> assertFailure ("expected a proven plan, got " ++ show other)
+          mapM_ bounded [0, 2, 3]
       , testCase "units are minimised only after the horizon proof" $ withSolver $ \cfg -> do
           let a = course "A 1"
               b = course "B 1"
@@ -432,10 +451,18 @@ planSolveTests = testGroup "MIP solver backend"
             other -> assertFailure ("expected a proven optimum, got " ++ show other)
       , testCase "iterative CBC matches syn-01" $ withCbc $ \cfg ->
           iterativeOptimum (EngineCbc cfg) syn01 (3, 40)
-      , testCase "a horizon check below the longest leaves half the budget for the horizons after it" $ do
-          horizonSlice 12 9 10 @?= 5
-          horizonSlice 12 11 2.5 @?= 1.25
-          horizonSlice 12 12 2.5 @?= 2.5
+      , testCase "iterative HiGHS matches syn-01, ties included" $ withHighs $ \cfg ->
+          iterativeOptimum (EngineHighs cfg) syn01 (3, 40)
+      , testCase "iterative HiGHS proves syn-06a infeasible" $ withHighs $ \cfg ->
+          iterativeInfeasible (EngineHighs cfg) (syn06 [] False)
+      , testCase "HiGHS under a budget still proves syn-03b: its limit and the kill are both wall-clock" $ withHighs $ \cfg -> do
+          r <- solveIterativeWithBudget (Just 30) (EngineHighs cfg) (syn03 False)
+          case srOutcome r of
+            ProvenOptimal s _ -> assertEqual "optimum" (3, 38) (solCompletionQuarter s, solAttemptedUnits s)
+            other -> assertFailure ("expected a proven optimum, got " ++ show other)
+      , testCase "prefix probes are cheap: sixteen of them leave most of the budget for the whole horizon" $ do
+          assertBool "a probe gets some time" (probeSlice 20 > 0)
+          assertBool "sixteen probes use under half the budget" (16 * probeSlice 20 < 10)
           assertBool "the solver is asked to stop before it is killed" (softLimit 10 < 10 && softLimit 10 > 0)
       , testCase "an exhausted global budget is unknown, not a crash" $ do
           r <- solveIterativeWithBudget (Just 0) (EngineLpSolve defaultLpSolveConfig) syn01

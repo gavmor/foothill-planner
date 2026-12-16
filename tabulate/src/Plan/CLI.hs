@@ -35,8 +35,9 @@ import Plan.IR
 import Plan.Session (HorizonTerm (..))
 import qualified Programs as P
 
--- | The selectable solver backend. lp_solve remains the default for compatibility; cbc is explicit.
-data EngineChoice = EngineLpSolveChoice | EngineCbcChoice
+-- | The selectable solver backend. lp_solve remains the default for compatibility; cbc and highs are
+-- explicit.
+data EngineChoice = EngineLpSolveChoice | EngineCbcChoice | EngineHighsChoice
   deriving (Eq, Show)
 
 -- | Everything the terminal command has parsed, before any file is read.
@@ -62,6 +63,7 @@ data Opts = Opts
   , oSolverCommand :: FilePath
   , oEngine :: EngineChoice
   , oCbcCommand :: FilePath
+  , oHighsCommand :: FilePath
   , oTimeBudget :: Maybe Double
   , oSlack :: Bool
   , oJson :: Bool
@@ -93,6 +95,7 @@ defaultOpts = Opts
   , oSolverCommand = "/usr/bin/lp_solve"
   , oEngine = EngineLpSolveChoice
   , oCbcCommand = "cbc"
+  , oHighsCommand = "highs"
   , oTimeBudget = Nothing
   , oSlack = False
   , oJson = False
@@ -137,7 +140,7 @@ usage = unlines
   , "                             labelled \"not a college limit\" (it is never hardcoded)"
   , "  --clear 'KEY=WHY'          state that an adapted RequiresClearance key is satisfied (repeatable;"
   , "                             run --list-clearances to see keys). No clearance is ever assumed."
-  , "  --engine lp-solve|cbc      solver backend (default lp-solve; cbc is explicit)"
+  , "  --engine lp-solve|cbc|highs  solver backend (default lp-solve; cbc and highs are explicit)"
   , "  --solver-time-limit SECONDS  per-solver-call limit; the child is killed when it expires"
   , "  --time-budget SECONDS      strict global wall-clock budget for all horizon checks and tie"
   , "                             enumeration; the child is killed when the budget expires"
@@ -156,6 +159,7 @@ usage = unlines
   , "                             whether this flag would supply it."
   , "  --solver-command PATH      lp_solve executable (default /usr/bin/lp_solve)"
   , "  --cbc-command PATH         cbc executable for --engine cbc (default cbc)"
+  , "  --highs-command PATH       highs executable for --engine highs (default highs)"
   , "  --slack                    allow unnamed free-elective units (a stated relaxation)"
   , "  --json                     machine-readable output"
   , "  --list-clearances          list adapted RequiresClearance keys and exit"
@@ -241,8 +245,10 @@ parseOpts = go defaultOpts
       "lp-solve" -> go o { oEngine = EngineLpSolveChoice } rest
       "lp_solve" -> go o { oEngine = EngineLpSolveChoice } rest
       "cbc" -> go o { oEngine = EngineCbcChoice } rest
-      _ -> Left ("--engine must be lp-solve or cbc, got " ++ v)
+      "highs" -> go o { oEngine = EngineHighsChoice } rest
+      _ -> Left ("--engine must be lp-solve, cbc or highs, got " ++ v)
     go o ("--cbc-command" : v : rest) = go o { oCbcCommand = v } rest
+    go o ("--highs-command" : v : rest) = go o { oHighsCommand = v } rest
     go o ("--time-budget" : v : rest) = case readMaybe v of
       Just u -> go o { oTimeBudget = Just u } rest
       Nothing -> Left ("--time-budget needs a number, got " ++ v)

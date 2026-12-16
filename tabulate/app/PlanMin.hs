@@ -27,7 +27,7 @@ import Plan.Facts
 import Plan.IR
 import Plan.Scenario
 import Plan.Session
-import Plan.Solve (CbcConfig (..), LpSolveConfig (..), SolverEngine (..), buildModel, modelSize)
+import Plan.Solve (CbcConfig (..), HighsConfig (..), LpSolveConfig (..), SolverEngine (..), buildModel, modelSize)
 import qualified Programs as P
 import Requirements (Slot (..), loadAssumptions, loadSlots)
 import qualified Schedule as Sch
@@ -156,6 +156,7 @@ run opts = do
           engine = case oEngine opts of
             EngineLpSolveChoice -> EngineLpSolve solverConfig
             EngineCbcChoice -> EngineCbc (CbcConfig (oCbcCommand opts) (oSolverTimeLimit opts) [])
+            EngineHighsChoice -> EngineHighs (HighsConfig (oHighsCommand opts) (oSolverTimeLimit opts) [])
           sessionConfig = SessionConfig
             { scHorizon = horizon
             , scDegreeUnitFloor = floorAndScope
@@ -205,11 +206,13 @@ engineLabel :: Opts -> Text
 engineLabel opts = case oEngine opts of
   EngineLpSolveChoice -> "lp_solve"
   EngineCbcChoice -> "cbc"
+  EngineHighsChoice -> "highs"
 
 engineCommand :: Opts -> FilePath
 engineCommand opts = case oEngine opts of
   EngineLpSolveChoice -> oSolverCommand opts
   EngineCbcChoice -> oCbcCommand opts
+  EngineHighsChoice -> oHighsCommand opts
 
 solverLine :: Opts -> Text
 solverLine opts =

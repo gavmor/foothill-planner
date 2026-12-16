@@ -61,7 +61,7 @@ planCliTests = testGroup "Plan.CLI"
           assertBool "help states what stays unverified" ("equivalency are not" `isInfixOf` usage)
           assertBool "help states the excluded figures" ("Never applied to variable" `isInfixOf` usage)
       , testCase "an unknown engine is rejected" $
-          expectParseLeft "--engine must be lp-solve or cbc" (parseOpts (inputOnlyArgs ++ ["--engine", "z3"]))
+          expectParseLeft "--engine must be lp-solve, cbc or highs" (parseOpts (inputOnlyArgs ++ ["--engine", "z3"]))
       , testCase "a non-positive time budget is rejected" $
           expectLeft "--time-budget" (validateOpts complete { oTimeBudget = Just 0 })
       ]
