@@ -31,6 +31,7 @@ data ValidationError
   | UnexpectedCrn TermId CourseId Crn
   | UnknownCrn TermId CourseId Crn
   | SectionConflict TermId Crn Crn
+  | CommitmentNotKept TermId CourseId Crn                 -- ^ a registered course the plan does not take there, in that section
   | NegativeSlack TermId HalfUnits
   | SlackNotAllowed TermId HalfUnits
   | NoTermCap TermId
@@ -58,10 +59,18 @@ validateSolution :: Problem -> PlanSolution -> Either (NonEmpty ValidationError)
 validateSolution prob sol = maybe (Right ()) Left . NE.nonEmpty $ concat
   [ [HorizonMismatch (probTerms prob) (map ptTerm (solTerms sol)) | probTerms prob /= map ptTerm (solTerms sol)]
   , termErrors prob sol
+  , commitmentErrors prob sol
   , slotErrors prob sol
   , floorErrors prob sol
   , summaryErrors prob sol
   ]
+
+-- | Every registered course is in the plan, in its own term and section.
+commitmentErrors :: Problem -> PlanSolution -> [ValidationError]
+commitmentErrors prob sol =
+  [ CommitmentNotKept t c crn
+  | (c, (t, crn)) <- M.toList (pinnedCourses prob)
+  , not (any (\pt -> ptTerm pt == t && any (\pc -> pcCourse pc == c && pcCrn pc == Just crn) (ptCourses pt)) (solTerms sol)) ]
 
 hasFloor :: Problem -> Bool
 hasFloor = isJust . probDegreeUnitFloor

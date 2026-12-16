@@ -14,13 +14,15 @@ import Capacity (Capacity, defaultRules, estimateCapacity, loads)
 import qualified Data.List.NonEmpty as NE
 import Plan.Adapt (AdaptDiagnostic (..), Adapted (..), AdaptedAssumptions (..), SnapshotField (..), TranscriptRow (..))
 import Plan.CLI (clearancesFromOpts, parseOpts)
+import Plan.Commitments (HoldError (..))
 import Plan.Compile (CompileError (..), compileProblem)
 import Plan.Facts
 import Plan.IR
 import Plan.Scenario
+import Plan.DegreeFigures (Basis (..), Figure (..))
 import Plan.Session
 import Plan.Solve (LpSolveConfig (..), SolverEngine (..), buildModel, defaultLpSolveConfig, modelSize)
-import Plan.Validate (validateSolution)
+import Plan.Validate (ValidationError (..), validateSolution)
 import PlanAdaptSpec (adaptFixture)
 
 -- Fixture plumbing ------------------------------------------------------------------------------------
@@ -46,9 +48,10 @@ terrenceConfig :: Capacity -> ApplicabilityPolicy -> SessionConfig
 terrenceConfig capacity applicability = SessionConfig
   { scHorizon = [HorizonTerm (TermId "2027W") Winter True, HorizonTerm (TermId "2027S") Spring True]
   , scDegreeUnitFloor = Just (180, degree)
-  , scQualifyingEarnedUnits = 158
+  , scQualifyingEarnedUnits = Figure 158 Stated
   , scTermCapSource = FromCapacityHeuristic capacity
   , scClearedChecks = M.empty
+  , scCommitments = []
   , scDoubleCount = DoubleCountPolicy True S.empty []
   , scElectives = unnamedSlack
   , scBareCoreqs = RejectUnverifiedBareCoreq
@@ -206,10 +209,21 @@ planSessionTests = testGroup "Plan.Session"
         Just (VerifiedRelaxation _) -> pure ()
         other -> assertFailure ("slack over a concrete pool should be a verified relaxation, got " ++ show other)
       assertBool "bound wording" (T.isInfixOf "claim: lower bound relative to the unrelaxed scenario under the same stated assumptions" summary)
+  , testCase "the earned figure's assumption line names where the figure came from" $ do
+      let line basis = do
+            scen <- either (assertFailure . show) pure
+              (buildScenario (synConfig True) { scQualifyingEarnedUnits = Figure 82 basis } synAdapted)
+            pure (renderProvenance (snd (scenQualifyingEarnedUnits scen)))
+      read' <- line AuditApplied
+      stated <- line Stated
+      assertBool (T.unpack read') ("41 earned units qualify toward the degree floor, read from the audit's degree line" `T.isInfixOf` read')
+      assertBool "a figure read off the audit is not called a stated one" (not ("request" `T.isInfixOf` read'))
+      assertBool (T.unpack stated) ("stated in the planning request" `T.isInfixOf` stated)
   , listedSlotUnitTests
   , grantScopeTests
   , projectedHorizonTests
   , unfillableSlotTests
+  , commitmentTests
   ]
 
 isCapacityNote :: TermCapSource -> Bool
@@ -276,9 +290,10 @@ synConfig :: Bool -> SessionConfig
 synConfig listed = SessionConfig
   { scHorizon = [HorizonTerm t1 Winter True]
   , scDegreeUnitFloor = Nothing
-  , scQualifyingEarnedUnits = 0
+  , scQualifyingEarnedUnits = Figure 0 Stated
   , scTermCapSource = ExplicitTermCap 40 synProv
   , scClearedChecks = M.empty
+  , scCommitments = []
   , scDoubleCount = DoubleCountPolicy True S.empty []
   , scElectives = NoExtraElectives
   , scBareCoreqs = RejectUnverifiedBareCoreq
@@ -580,4 +595,141 @@ listedSlotUnitTests = testGroup "--assume-listed-slot-units"
       case boundClaim (adCatalog synAdapted) (adSlots synAdapted) scen tba of
         UnverifiedRelaxation whys -> assertBool (show whys) (any ("unknown real times" `T.isInfixOf`) whys)
         other -> assertFailure ("ignored meetings have no checkable reference: " ++ show other)
+  ]
+
+-- Sections the student already holds ---------------------------------------------------------------------
+
+reg1, wait1, need1, pre1 :: CourseId
+reg1 = CourseId "REG 1"
+wait1 = CourseId "WAIT 1"
+need1 = CourseId "NEED 1"
+pre1 = CourseId "PRE 1"
+
+t2 :: TermId
+t2 = TermId "T2"
+
+-- | Two published terms with the same timetable. REG 1 (5 units, needs PRE 1, which nobody holds) meets
+-- Mon/Wed and WAIT 1 (5 units) Tue/Thu, both 10:00-12:00. NEED 1 (4 units) has three sections: one over
+-- REG 1's time, one over WAIT 1's, and one on Friday. HELD 1 is on the transcript, and offered too.
+committedRecord :: [RequirementSlot] -> Adapted
+committedRecord slots = synAdapted
+  { adCatalog = CatalogFacts
+      { cfUnits = M.fromList [(reg1, fixedRec 10 []), (wait1, fixedRec 10 []), (need1, fixedRec 8 []), (pre1, fixedRec 10 []), (held1, fixedRec 10 [])]
+      , cfPrereqs = M.singleton reg1 [AnyCourseOf (pre1 NE.:| [])]
+      , cfCoreqs = M.empty
+      , cfExclusions = []
+      , cfOfferings = [ExactTermSchedule t (M.fromListWith (flip (++)) (sections n)) synProv | (n, t) <- [("1", t1), ("2", t2)]]
+      }
+  , adSlots = slots
+  , adDiagnostics = []
+  }
+  where
+    meets days = SectionSchedule InPerson [MeetingBlock (DateRange 20270104 20270326) (S.fromList days) 600 720] False []
+    sec crn c sched = (c, [SectionFact (Crn crn) c sched OpenSection synProv])
+    sections n =
+      [ sec ("R" <> n) reg1 (meets [Mon, Wed])
+      , sec ("W" <> n) wait1 (meets [Tue, Thu])
+      , sec ("N-mw" <> n) need1 (meets [Mon, Wed])
+      , sec ("N-tth" <> n) need1 (meets [Tue, Thu])
+      , sec ("N-fri" <> n) need1 (meets [Fri])
+      , sec ("H" <> n) held1 (meets [Sat])
+      ]
+
+wants :: T.Text -> CourseId -> RequirementSlot
+wants i c = RequirementSlot (SlotId i) i Major (S.singleton c) (Just 1) Nothing False S.empty synProv
+
+committedConfig :: [TermId] -> HalfUnits -> [SectionHold] -> SessionConfig
+committedConfig terms cap holds = (synConfig False)
+  { scHorizon = [HorizonTerm t Winter True | t <- terms]
+  , scTermCapSource = ExplicitTermCap cap synProv
+  , scCommitments = holds
+  }
+
+-- | Every plan a run returned, with the courses and CRNs of each term.
+returnedPlans :: SessionResult -> [[[(CourseId, Maybe Crn)]]]
+returnedPlans result = [[[(pcCourse pc, pcCrn pc) | pc <- ptCourses pt] | pt <- solTerms (checkPlan check)] | check <- sessionChecks result]
+
+commitmentTests :: TestTree
+commitmentTests = testGroup "sections the student already holds"
+  [ testCase "a registered section is in every plan, and nothing is planned over it or over a waitlisted one" $ do
+      let holds = [SectionHold t1 (Crn "R1") Registered, SectionHold t1 (Crn "W1") Waitlisted]
+      result <- runSession (committedConfig [t1] 40 holds) (committedRecord [wants "r" reg1, wants "n" need1])
+      sessionCompletion result @?= CompletesIn 1
+      mapM_ (\check -> checkVerdict check @?= Right ()) (sessionChecks result)
+      -- NEED 1 has a section over each held one; only the Friday section is left to choose
+      map (map sort) (returnedPlans result) @?= [[[(need1, Just (Crn "N-fri1")), (reg1, Just (Crn "R1"))]]]
+      case M.lookup t1 . probOfferings <$> sessionProblem result of
+        Right (Just (SectionConstrained offered _)) ->
+          M.map (map secCrn) offered @?= M.fromList [(need1, [Crn "N-fri1"]), (reg1, [Crn "R1"])]
+        other -> assertFailure ("expected T1's sections, got " ++ show other)
+      let summary = planSummary result
+      assertBool (T.unpack summary) ("REG 1 (CRN R1) 5u registered" `T.isInfixOf` summary)
+      assertBool (T.unpack summary) ("  - T1 registered: REG 1 (CRN R1) 5u; in every plan, in this section" `T.isInfixOf` summary)
+      assertBool (T.unpack summary) ("  - T1 waitlisted: WAIT 1 (CRN W1) 5u; in no plan and counted toward nothing" `T.isInfixOf` summary)
+      assertBool "units are stated with and without the waitlist" ("  T1 units: 9 of a cap of 20; 14 if the waitlisted seat opens" `T.isInfixOf` summary)
+      assertBool "the request's own statements are listed as assumptions" ("registered: T1 CRN R1 (REG 1): stated in the planning request" `T.isInfixOf` summary)
+  , testCase "a registration is kept though its prerequisite is not shown as met, and the result says so" $ do
+      result <- runSession (committedConfig [t1] 40 [SectionHold t1 (Crn "R1") Registered]) (committedRecord [wants "r" reg1])
+      sessionCompletion result @?= CompletesIn 1
+      map csNotes (sessionCommitments result) @?= [[PrerequisiteNotShown "none of PRE 1 is held or registered in an earlier term"]]
+      assertBool (T.unpack (planSummary result)) ("note: prerequisite not shown as met: none of PRE 1" `T.isInfixOf` planSummary result)
+      -- unregistered, the same course waits on a prerequisite nobody can take first
+      without <- runSession (committedConfig [t1] 40 []) (committedRecord [wants "r" reg1])
+      sessionCompletion without @?= NeverInHorizon 1
+  , testCase "the horizon search cannot finish before a later term's registration" $ do
+      -- NEED 1 alone fits the first term; the registration in the second is still taken there
+      let cfg = committedConfig [t1, t2] 40 [SectionHold t2 (Crn "R2") Registered]
+      result <- runSessionIterative (EngineLpSolve solverConfig) (Just 30) cfg (committedRecord [wants "n" need1])
+      sessionCompletion result @?= CompletesIn 2
+      mapM_ (\check -> checkVerdict check @?= Right ()) (sessionChecks result)
+      assertBool (show (returnedPlans result))
+        (all (\terms -> (reg1, Just (Crn "R2")) `elem` concat (drop 1 terms)) (returnedPlans result))
+  , testCase "registered units count toward the term's cap" $ do
+      let run cap = runSession (committedConfig [t1] cap [SectionHold t1 (Crn "R1") Registered]) (committedRecord [wants "n" need1])
+      fits <- run 18
+      sessionCompletion fits @?= CompletesIn 1
+      full <- run 16   -- REG 1's 5 units leave 3: NEED 1's 4 do not fit
+      sessionCompletion full @?= NeverInHorizon 1
+  , testCase "registered sections over the cap are kept, the cap is raised to them and nothing is added" $ do
+      result <- runSession (committedConfig [t1] 6 [SectionHold t1 (Crn "R1") Registered]) (committedRecord [wants "r" reg1])
+      sessionCompletion result @?= CompletesIn 1
+      assertBool (T.unpack (planSummary result))
+        ("registered-load: T1: the registered sections carry 5 units, over the unit cap of 3" `T.isInfixOf` planSummary result)
+  , testCase "a waitlisted course counts toward nothing and is not planned in its own term" $ do
+      let holds = [SectionHold t1 (Crn "W1") Waitlisted]
+          record = committedRecord [wants "w" wait1]
+      oneTerm <- runSession (committedConfig [t1] 40 holds) record
+      sessionCompletion oneTerm @?= NeverInHorizon 1
+      twoTerms <- runSession (committedConfig [t1, t2] 40 holds) record
+      sessionCompletion twoTerms @?= CompletesIn 2
+      returnedPlans twoTerms @?= [[[], [(wait1, Just (Crn "W2"))]]]
+  , testCase "a registration for a course already held reserves its units and time, and fills nothing" $ do
+      let holds = [SectionHold t1 (Crn "H1") Registered]
+          run cap = runSession (committedConfig [t1] cap holds) (committedRecord [wants "n" need1])
+      result <- run 18
+      sessionCompletion result @?= CompletesIn 1
+      map csNotes (sessionCommitments result) @?= [[AlreadyHeld]]
+      map csCounted (sessionCommitments result) @?= [False]
+      map (map (map fst)) (returnedPlans result) @?= [[[need1]]]
+      full <- run 16
+      sessionCompletion full @?= NeverInHorizon 1
+  , testCase "a CRN the term does not list, and a term with no published schedule, are errors that name the CRN" $ do
+      unknown <- runSession (committedConfig [t1] 40 [SectionHold t1 (Crn "99999") Registered]) (committedRecord [wants "n" need1])
+      sessionProblem unknown @?= Left (CommitmentRejected (HoldCrnUnknown t1 (Crn "99999")))
+      assertBool (T.unpack (planSummary unknown)) ("CRN 99999 is not in the T1 schedule snapshot" `T.isInfixOf` planSummary unknown)
+      elsewhere <- runSession (committedConfig [t1] 40 [SectionHold (TermId "T9") (Crn "R1") Registered]) (committedRecord [wants "n" need1])
+      sessionProblem elsewhere @?= Left (CommitmentRejected (HoldTermNotExact (TermId "T9") (Crn "R1")))
+      twice <- runSession (committedConfig [t1] 40 [SectionHold t1 (Crn "R1") Registered, SectionHold t1 (Crn "R1") Waitlisted]) (committedRecord [wants "n" need1])
+      sessionProblem twice @?= Left (CommitmentRejected (HoldStatedTwice t1 (Crn "R1")))
+  , testCase "the validator rejects a plan that drops a registered course or moves it to another section" $ do
+      let cfg = committedConfig [t1] 40 [SectionHold t1 (Crn "R1") Registered]
+          record = committedRecord [wants "n" need1]
+      prob <- synCompile cfg record
+      let plan crn = PlanSolution 1 8 8 Nothing [PlannedTerm t1 ([PlannedCourse need1 (Just (Crn "N-fri1")) 8 8 Nothing] ++ crn) 0] (M.singleton (SlotId "n") [need1])
+          kept = [PlannedCourse reg1 (Just (Crn "R1")) 10 10 Nothing]
+          errorsOf sol = either NE.toList (const []) (validateSolution prob sol)
+      assertBool (show (errorsOf (plan []))) (CommitmentNotKept t1 reg1 (Crn "R1") `elem` errorsOf (plan []))
+      let moved = [PlannedCourse reg1 (Just (Crn "R2")) 10 10 Nothing]
+      assertBool (show (errorsOf (plan moved))) (CommitmentNotKept t1 reg1 (Crn "R1") `elem` errorsOf (plan moved))
+      validateSolution prob ((plan kept) { solAttemptedUnits = 18, solEarnedUnits = 18 }) @?= Right ()
   ]

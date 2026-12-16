@@ -179,6 +179,7 @@ fixtureProblem course = Problem
   , probAllowSlack = False
   , probModelKind = ExactModel
   , probAssumptions = []
+  , probCommitted = []
   }
   where
     slot = RequirementSlot (SlotId "s") "s" Major (S.singleton course) (Just 1) Nothing False S.empty

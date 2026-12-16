@@ -12,9 +12,9 @@ common shared
 library
   import:           shared
   hs-source-dirs:   src
-  exposed-modules:  Transcript, Report, Schedule, Requirements, Prereq, Planner, PlanReport, Capacity, Programs,
+  exposed-modules:  Transcript, Report, Schedule, Commitment, Requirements, Prereq, Planner, PlanReport, Capacity, Programs,
                     Ingest.Http, Ingest.Html, Ingest.Schedule, Ingest.Catalog, Ingest.Pdf, Ingest.Pesc, Ingest.DegreeWorks, Ingest.Audit, Ingest.Ucsc, Ingest.Tes, Tes, Sankey, SankeySvg, SankeyJson, SankeyPlan, Route, SvgKit, Raster, Brief, BriefSvg, River, RoadPage,
-                    Plan.Facts, Plan.Scenario, Plan.IR, Plan.Validate, Plan.Compile, Plan.Adapt, Plan.Highs, Plan.Solve, Plan.Horizon, Plan.DegreeFigures, Plan.Session, Plan.CLI
+                    Plan.Facts, Plan.Scenario, Plan.IR, Plan.Validate, Plan.Commitments, Plan.Compile, Plan.Adapt, Plan.Highs, Plan.Solve, Plan.Horizon, Plan.DegreeFigures, Plan.Session, Plan.CLI
   build-depends:    MIP, scientific, temporary
 
 executable tabulate

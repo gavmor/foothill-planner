@@ -70,6 +70,7 @@ scenario n cap = Scenario
   , scenDegreeUnitFloor = Nothing
   , scenTermCaps = M.fromList [(term i, ExplicitTermCap cap fixture) | i <- [1 .. n]]
   , scenClearedChecks = M.empty
+  , scenCommitments = []
   , scenAllowedStatuses = S.singleton OpenSection
   , scenTBAPolicy = RejectUnresolvedMeetings
   , scenOfferingProjection = ExactSchedulesOnly

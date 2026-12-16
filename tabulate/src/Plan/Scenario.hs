@@ -6,6 +6,7 @@ module Plan.Scenario
   , TBAPolicy (..), OfferingProjection (..), SeasonProjection (..), DoubleCountPolicy (..)
   , ElectiveReference (..), ElectivePolicy (..)
   , BareCoreqPolicy (..), ApplicabilityPolicy (..), GradePolicy (..)
+  , SectionHold (..), Standing (..)
   ) where
 
 import Data.Map.Strict (Map)
@@ -15,6 +16,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 import qualified Capacity as Cap
+import Commitment (Standing (..))
 import Plan.Facts
 
 data Scenario = Scenario
@@ -25,6 +27,7 @@ data Scenario = Scenario
   , scenDegreeUnitFloor :: Maybe (HalfUnits, UnitScope)   -- ^ the floor, and whose units count toward it
   , scenTermCaps :: Map TermId TermCapSource
   , scenClearedChecks :: Map ClearanceKey Provenance
+  , scenCommitments :: [SectionHold]   -- ^ sections the student already holds; each term must have an exact schedule
   , scenAllowedStatuses :: Set SectionEligibility
   , scenTBAPolicy :: TBAPolicy
   , scenOfferingProjection :: OfferingProjection
@@ -34,6 +37,14 @@ data Scenario = Scenario
   , scenApplicability :: ApplicabilityPolicy
   , scenGradePolicy :: GradePolicy
   } deriving (Eq, Show)
+
+-- | A section the student already holds a place in, in one horizon term, as the request states it; what
+-- each standing means for a plan is in "Commitment".
+data SectionHold = SectionHold
+  { holdTerm :: TermId
+  , holdCrn :: Crn
+  , holdStanding :: Standing
+  } deriving (Eq, Ord, Show)
 
 -- | A unit cap is either stated, or estimated from the student's own record. The estimate is not a college limit.
 data TermCapSource

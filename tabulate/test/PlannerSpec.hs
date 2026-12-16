@@ -3,13 +3,15 @@ module PlannerSpec (plannerTests) where
 import TestPaths (foothillXml, ucscXml, privateDir, realCase)
 import Data.Aeson (eitherDecode)
 import qualified Data.ByteString.Lazy.Char8 as BL
+import Data.List (isInfixOf, sort)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
 
+import Commitment
 import Planner
-import PlanReport (World (..), loadWorld, passingCodes, programSlots, scenario)
+import PlanReport (World (..), loadWorld, passingCodes, programSlots, renderPlan, scenario)
 import Prereq
 import Requirements
 import Schedule
@@ -31,6 +33,27 @@ slot i g cs = Slot i i g 1 False cs Nothing Nothing Nothing
 
 full :: String
 full = "1/4/2027 - 3/26/2027"
+
+-- | One term: R 1 meets Mon/Wed and W 1 Tue/Thu, both at nine. A 1 has a section over each and one on
+-- Friday; B 1 meets Friday afternoon.
+heldTerm :: [Offering]
+heldTerm =
+  [ offering "R 1" 5 "" [at "r" "100" "MW 9:00 AM-10:15 AM"]
+  , offering "W 1" 5 "" [at "wl" "200" "TTh 9:00 AM-10:15 AM"]
+  , offering "A 1" 4 "" [at "a-mw" "301" "MW 9:30 AM-10:45 AM", at "a-tth" "302" "TTh 9:30 AM-10:45 AM", at "a-fri" "303" "F 9:00 AM-12:00 PM"]
+  , offering "B 1" 5 "" [at "b" "400" "F 1:00 PM-3:00 PM"]
+  ]
+  where at name crn when = (section name full [meeting "L" when]) { secCrn = crn }
+
+heldSlots :: [Slot]
+heldSlots = [slot "r" "writing" ["R 1"], slot "w" "writing" ["W 1"], slot "a" "writing" ["A 1"], slot "b" "writing" ["B 1"]]
+
+-- | Registered in R 1 and waitlisted for W 1, in the first term.
+holding :: [Offering] -> [(Int, Committed)]
+holding term = holding' term [Commitment "100" Registered, Commitment "200" Waitlisted]
+
+holding' :: [Offering] -> [Commitment] -> [(Int, Committed)]
+holding' term stated = either (error . show) (map ((,) 0)) (resolveCommitments term stated)
 
 plannerTests :: TestTree
 plannerTests = testGroup "schedule logic"
@@ -100,7 +123,7 @@ plannerTests = testGroup "schedule logic"
           let w = [offering "MATH 48C" 5 "MATH 48B." [section "w" full [meeting "L" "MW 9:00 AM-10:15 AM"]]]
               s = [offering "MATH 1A" 5 "MATH 47 or MATH 48C or equivalent." [section "s" full [meeting "L" "MW 9:00 AM-10:15 AM"]]]
               slots = [slot "2" "math" ["MATH 48C", "MATH 1A"], slot "growth-math" "growth" ["MATH 1A"]]
-              p = plan (Config slots prefs { pGoalSlots = [] } (S.fromList ["MATH 48B"]) [w, s])
+              p = plan (Config slots prefs { pGoalSlots = [] } (S.fromList ["MATH 48B"]) [w, s] [])
           assertEqual "picks" [("MATH 48C", 0), ("MATH 1A", 1)] [(ofId (pkOffer k), pkTerm k) | k <- plPicks p]
           assertEqual "no unverified prerequisite" [] [() | k <- plPicks p, PrCheck _ <- [pkStatus k]]
           assertEqual "fills" [("2", "MATH 48C"), ("growth-math", "MATH 1A")] [(slId (siSlot (fiSlot f)), fiCourse f) | f <- plFills p]
@@ -112,7 +135,7 @@ plannerTests = testGroup "schedule logic"
               area2 = slot "2" "math" ["STAT C1000", "MATH 48C", "MATH 1A"]
               calc1 = slot "math1a" "major" ["MATH 1A"]
               calc2 = slot "math1b" "major" ["MATH 1B"]
-              p = plan (Config [area2, calc1, calc2] prefs { pWeights = ("major", 6) : pWeights prefs } (S.fromList ["MATH 48B"]) [w, s])
+              p = plan (Config [area2, calc1, calc2] prefs { pWeights = ("major", 6) : pWeights prefs } (S.fromList ["MATH 48B"]) [w, s] [])
           assertEqual "picks" [("MATH 48C", 0), ("MATH 1A", 1)] [(ofId (pkOffer k), pkTerm k) | k <- plPicks p]
       , realCase "real data: engineering starts with MATH 48C in Winter when MATH 48B is held" $ do
           world <- loadWorld foothillXml ucscXml
@@ -143,7 +166,7 @@ plannerTests = testGroup "schedule logic"
           let t = [ offering "ENGL C1000" 5 "Placement." [section "a" full [meeting "L" "MW 9:00 AM-10:15 AM"]]
                   , offering "ENGL C1003" 5 "ENGL C1000 or equivalent." [section "b" full [meeting "L" "TTh 9:00 AM-10:15 AM"]] ]
               slots = [slot "1A" "writing" ["ENGL C1000"], slot "1B" "writing" ["ENGL C1003"]]
-              p = plan (Config slots prefs S.empty [t, t])
+              p = plan (Config slots prefs S.empty [t, t] [])
           -- both fit in the cap together (10 units), but 1B must wait for 1A's term
           assertEqual "terms" [("ENGL C1000", 0), ("ENGL C1003", 1)] [(ofId (pkOffer k), pkTerm k) | k <- plPicks p]
       , testCase "a class that meets two requirements is not joined by another taken for one of them" $ do
@@ -151,7 +174,7 @@ plannerTests = testGroup "schedule logic"
                   , offering "GEOG 20" 4 "" [section "g20" full [meeting "L" "TTh 9:00 AM-10:15 AM"]]
                   , offering "ANTH 1L" 1 "" [section "l1" full [meeting "L" "F 9:00 AM-10:15 AM"]] ]
               slots = [slot "5-phys" "ge" ["GEOG 1", "GEOG 20"], slot "5-lab" "ge" ["GEOG 1", "ANTH 1L"]]
-              p = plan (Config slots prefs S.empty [t])
+              p = plan (Config slots prefs S.empty [t] [])
           -- GEOG 1 alone is 5 units and one class; GEOG 20 with ANTH 1L is 5 units and two; both with GEOG 1 is 6
           assertEqual "picks" ["GEOG 1"] [ofId (pkOffer k) | k <- plPicks p]
           assertEqual "both filled" 2 (length (plFills p))
@@ -161,22 +184,79 @@ plannerTests = testGroup "schedule logic"
               ls = fillers "L " 1 8
               t = xs ++ ls ++ [offering "GEOG 1" 5 "" [section "g1" full [meeting "L" "TTh 9:00 AM-10:15 AM"]]]
               slots = [slot "5-phys" "ge" ("GEOG 1" : map ofId xs), slot "5-lab" "ge" ("GEOG 1" : map ofId ls)]
-              p = plan (Config slots prefs S.empty [t])
+              p = plan (Config slots prefs S.empty [t] [])
           assertEqual "picks" ["GEOG 1"] [ofId (pkOffer k) | k <- plPicks p]
       , testCase "respects the unit cap and avoids time conflicts" $ do
           let w = [ offering "A 1" 5 "" [section "a1" full [meeting "L" "MW 9:00 AM-10:15 AM"]]
                   , offering "B 1" 5 "" [section "b1" full [meeting "L" "MW 9:30 AM-10:45 AM"], section "b2" full [meeting "L" "MW 1:00 PM-2:15 PM"]]
                   , offering "C 1" 5 "" [section "c1" full [meeting "L" "TTh 9:00 AM-10:15 AM"]] ]
               slots = [slot "x" "writing" ["A 1"], slot "y" "writing" ["B 1"], slot "z" "writing" ["C 1"]]
-              p = plan (Config slots prefs { pMaxUnits = 10 } S.empty [w])
+              p = plan (Config slots prefs { pMaxUnits = 10 } S.empty [w] [])
           assertEqual "units" [10] (plUnits p)
           let secs = [secName (pkSection k) | k <- plPicks p, secName (pkSection k) `elem` ["a1", "b1"]]
           assertBool "a1 and b1 never together" (length secs < 2)
       , testCase "a closed section is never chosen" $ do
           let closed = (section "c" full [meeting "L" "MW 9:00 AM-10:15 AM"]) { secStatus = "Closed" }
               w = [offering "A 1" 5 "" [closed]]
-              p = plan (Config [slot "x" "writing" ["A 1"]] prefs S.empty [w])
+              p = plan (Config [slot "x" "writing" ["A 1"]] prefs S.empty [w] [])
           assertEqual "none" [] (map (ofId . pkOffer) (plPicks p))
+      ]
+  , testGroup "sections already held"
+      [ testCase "a registered section is kept and counts toward the cap; nothing overlaps it or a waitlisted one" $ do
+          let p = plan (Config heldSlots prefs { pMaxUnits = 10 } S.empty [heldTerm] (holding heldTerm))
+          -- R 1 (5 units) leaves room for one of A 1 (4) and B 1 (5); A 1's only clear section is Friday's
+          assertEqual "picks" [("A 1", "303", Nothing), ("R 1", "100", Just Registered)]
+            (sort [(ofId (pkOffer k), secCrn (pkSection k), pkStanding k) | k <- plPicks p])
+          assertEqual "units, the registered section included" [9] (plUnits p)
+          assertEqual "the waitlisted section is reported apart" [("W 1", "200", Just Waitlisted)]
+            [(ofId (pkOffer k), secCrn (pkSection k), pkStanding k) | k <- plWaitlisted p]
+          assertEqual "units if the waitlisted seat opens" [14] (unitsWithWaitlist p)
+          assertEqual "the registered course fills its slot; the waitlisted one fills none" [("a", "A 1"), ("r", "R 1")]
+            (sort [(slId (siSlot (fiSlot f)), fiCourse f) | f <- plFills p])
+      , testCase "the rendered plan states units with and without the waitlist, and where that passes the cap" $ do
+          let p = plan (Config heldSlots prefs { pMaxUnits = 10 } S.empty [heldTerm] (holding heldTerm))
+              text = renderPlan 10 ["Winter"] p
+          assertBool text ("-- Winter (9 units; 14 if the waitlisted seat opens)" `isInfixOf` text)
+          assertBool text ("R 1  R 1  [5u]  r  CRN 100  REGISTERED, kept as stated" `isInfixOf` text)
+          assertBool text ("WAITLISTED, counted in nothing above: W 1" `isInfixOf` text)
+          assertBool text ("! if the waitlisted seat opens this term carries 14 units, over the cap of 10" `isInfixOf` text)
+          assertBool text ("the snapshot's, not the live schedule's" `isInfixOf` text)
+      , testCase "a waitlisted course is not planned again in its own term, in any section" $ do
+          let other = (section "w-other" full [meeting "L" "F 1:00 PM-3:00 PM"]) { secCrn = "201" }
+              term = [o { ofSections = ofSections o ++ [other | ofId o == "W 1"] } | o <- heldTerm]
+              p = plan (Config [slot "w" "writing" ["W 1"]] prefs S.empty [term, term] (holding term))
+          assertEqual "only in the later term" [("W 1", 1)] [(ofId (pkOffer k), pkTerm k) | k <- plPicks p, pkStanding k == Nothing]
+      , testCase "a registration whose prerequisite the record does not meet is kept, fills its slot and is flagged" $ do
+          let sec = (section "e" full [meeting "L" "MW 9:00 AM-10:15 AM"]) { secCrn = "500", secStatus = "Closed" }
+              term = [offering "ENGR 11" 5 "MATH 1B." [sec]]
+              p = plan (Config [slot "e" "major" ["ENGR 11"]] prefs S.empty [term] (holding' term [Commitment "500" Registered]))
+          -- the section is full, and unregistered the course would be out of reach twice over
+          assertEqual "picks" [("ENGR 11", "500")] [(ofId (pkOffer k), secCrn (pkSection k)) | k <- plPicks p]
+          assertEqual "status" [PrUnmet ["MATH 1B"]] (map pkStatus (plPicks p))
+          assertEqual "fills" ["e"] [slId (siSlot (fiSlot f)) | f <- plFills p]
+          assertBool (renderPlan 12 ["Winter"] p) ("prerequisite: NOT SHOWN AS MET" `isInfixOf` renderPlan 12 ["Winter"] p)
+      , testCase "a second way into a course the registration already opens is not added beside it" $ do
+          -- MATH 47 and MATH 48C each open MATH 1A and each meet area 2; registered in one, the other earns nothing
+          let w = [ offering "MATH 48C" 5 "" [(section "c" full [meeting "L" "TTh 1:30 PM-3:45 PM"]) { secCrn = "700" }]
+                  , offering "MATH 47" 6 "" [section "p" full [meeting "L" "MW 9:00 AM-10:15 AM"]] ]
+              s = [offering "MATH 1A" 5 "MATH 47 or MATH 48C or equivalent." [section "a" full [meeting "L" "MW 9:00 AM-10:15 AM"]]]
+              slots = [slot "2" "math" ["MATH 47", "MATH 48C"], slot "math1a" "major" ["MATH 1A"]]
+              p = plan (Config slots prefs { pWeights = ("major", 6) : pWeights prefs } S.empty [w, s] (holding' w [Commitment "700" Registered]))
+          assertEqual "picks" [("MATH 48C", 0), ("MATH 1A", 1)] [(ofId (pkOffer k), pkTerm k) | k <- plPicks p]
+          assertEqual "area 2 is the registered course's" [("2", "MATH 48C"), ("math1a", "MATH 1A")]
+            (sort [(slId (siSlot (fiSlot f)), fiCourse f) | f <- plFills p])
+      , testCase "a rolling plan longer than its window carries the first term's commitments" $ do
+          let p = planRolling 1 (Config heldSlots prefs { pMaxUnits = 10 } S.empty [heldTerm, heldTerm] (holding heldTerm))
+          assertEqual "registered once, in its own term" [("R 1", 0)] [(ofId (pkOffer k), pkTerm k) | k <- plPicks p, pkStanding k == Just Registered]
+          assertEqual "waitlisted once, in its own term" [("W 1", 0)] [(ofId (pkOffer k), pkTerm k) | k <- plWaitlisted p]
+          assertBool "the waitlisted course is planned for the later term instead" (("W 1", 1) `elem` [(ofId (pkOffer k), pkTerm k) | k <- plPicks p])
+      , testCase "a CRN the term does not list, one stated twice and a course registered twice are each named" $ do
+          let twoSections = heldTerm ++ [offering "R 2" 5 "" [(section "x" full []) { secCrn = "600" }, (section "y" full []) { secCrn = "601" }]]
+          assertEqual "unknown" (Left [UnknownCrn "99999"]) (resolveCommitments heldTerm [Commitment "100" Registered, Commitment "99999" Waitlisted])
+          assertEqual "twice" (Left [StatedTwice "100"]) (resolveCommitments heldTerm [Commitment "100" Registered, Commitment "100" Waitlisted])
+          assertEqual "registered twice" (Left [RegisteredTwice "R 2" ["600", "601"]])
+            (resolveCommitments twoSections [Commitment "600" Registered, Commitment "601" Registered])
+          assertEqual "sentence" "CRN 99999 is not in the Winter 2027 schedule snapshot" (renderCommitmentError "Winter 2027" (UnknownCrn "99999"))
       ]
   , testGroup "committed data"
       [ realCase "requirement slots copied from the audit" $ do
