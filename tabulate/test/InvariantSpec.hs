@@ -355,7 +355,7 @@ unitTotals ca = problems (shape ++ perTerm ++ declared)
 noTimeConflicts :: Case -> Assertion
 noTimeConflicts ca = problems (concatMap perTerm [0 .. terms ca - 1] ++ concatMap noted (plPicks (caPlan ca)))
   where
-    rendered = renderPlan (wTermNames (caWorld ca)) (caPlan ca)
+    rendered = renderPlan (pMaxUnits (wPrefs (caWorld ca))) (wTermNames (caWorld ca)) (caPlan ca)
     perTerm t = concat
       [ [ "term " ++ show t ++ ": " ++ label a ++ " and " ++ label b ++ " collide"
         | clashesRaw (pkSection a) (pkSection b) ]

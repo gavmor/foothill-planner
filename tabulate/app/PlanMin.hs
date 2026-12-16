@@ -164,6 +164,7 @@ run opts = do
             , scQualifyingEarnedUnits = Figure qualifyingHalf Stated
             , scTermCapSource = capSource
             , scClearedChecks = clearanceMap
+            , scCommitments = []
             , scDoubleCount = DoubleCountPolicy True S.empty []
             , scElectives = electives
             , scBareCoreqs = RejectUnverifiedBareCoreq

@@ -19,12 +19,14 @@ import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 
+import Plan.Commitments
 import Plan.Facts
 import Plan.IR
 import Plan.Scenario
 
 data CompileError
   = EmptyHorizon
+  | CommitmentRejected HoldError
   | DuplicateTerm TermId
   | MissingTermCap TermId
   | TermCapUnresolved TermId Text
@@ -57,13 +59,17 @@ compileProblem facts rawSlots scen = do
                        Just src -> either (Left . TermCapUnresolved t) (\cp -> Right (t, cp)) (resolveTermCap src))
                    termIds
   slots <- applyGrants (scenSlotGrants scen) rawSlots
+  holds <- either (Left . CommitmentRejected) Right (resolveHolds facts scen)
   let held = scenHeldCourses scen
       heldSet = M.keysSet held
       floorScope = snd <$> scenDegreeUnitFloor scen
+      -- A course the student is registered in is taken as stated: it is plannable whatever the catalog
+      -- says of its prerequisites, and the dependency closure stops at it as it does at a held course.
+      pinnedCs = pinnedSet holds
   (electiveSeeds, slack, electiveProvs) <- electives facts floorScope (scenElectives scen)
-  let seeds = (S.unions (map slotCodes slots) `S.union` electiveSeeds) `S.difference` heldSet
-      deps = closeDependencies facts scen heldSet seeds
-      plannable = M.keysSet (dcPrereqs deps)
+  let seeds = (S.unions (map slotCodes slots) `S.union` electiveSeeds) `S.difference` (heldSet `S.union` pinnedCs)
+      deps = closeDependencies facts scen (heldSet `S.union` pinnedCs) seeds
+      plannable = M.keysSet (dcPrereqs deps) `S.union` pinnedCs
       unitRec = unitRecordFor facts held
       recOf c = maybe (Left (MissingCourseUnits c)) Right (unitRec c)
   plannableRecs <- traverse (\c -> (,) c <$> recOf c) (S.toList plannable)
@@ -87,10 +93,12 @@ compileProblem facts rawSlots scen = do
               Right ((slotId s, c), u))
           (S.toList (slotCodes s `S.intersection` (plannable `S.union` heldSet))))
     slots
-  (offerings, tbaTerms, projTerms, projProvs) <- compileOfferings facts scen plannable
+  (offerings, tbaTerms, projTerms, projProvs) <- compileOfferings facts scen holds plannable
   let bars = M.fromListWith S.union
         [ (exclSubject e, S.singleton (exclTarget e))
-        | e <- cfExclusions facts, exclScope e == EnrollmentBar, exclSubject e `S.member` plannable ]
+        | e <- cfExclusions facts, exclScope e == EnrollmentBar, exclSubject e `S.member` plannable
+        , not (exclSubject e `S.member` pinnedCs) ]
+      heldCaps = [(t, capWithHolds holds facts t u) | (t, (u, _)) <- caps]
       relaxations =
         [RelaxedUnnamedElectiveUnits M.empty | isJust slack]
           ++ [RelaxedUnresolvedMeetings tbaTerms | not (null tbaTerms)]
@@ -113,7 +121,7 @@ compileProblem facts rawSlots scen = do
     , probCoreqs = M.filter (not . null) (dcCoreqs deps)
     , probEnrollmentBars = bars
     , probOfferings = offerings
-    , probTermCaps = M.fromList [(t, u) | (t, (u, _)) <- caps]
+    , probTermCaps = M.fromList [(t, u) | (t, (u, _)) <- heldCaps]
     , probDegreeUnitFloor = (\(fl, _) -> (fl, fst (scenQualifyingEarnedUnits scen))) <$> scenDegreeUnitFloor scen
     , probAllowSlack = isJust slack
     , probModelKind = kind
@@ -125,6 +133,9 @@ compileProblem facts rawSlots scen = do
           ++ dcAssumptions deps
           ++ electiveProvs
           ++ projProvs
+          ++ holdAssumptions holds
+          ++ concat [notes | (_, (_, notes)) <- heldCaps]
+    , probCommitted = committedSections holds facts (scenClearedChecks scen)
     }
   where
     applicable c scope r err = case M.lookup scope (curScopedUnits r) of
@@ -228,9 +239,9 @@ closeDependencies facts scen held = go (Deps M.empty M.empty []) S.empty . S.toL
         AssumeSameTerm -> Just ([CqRequireSameTerm as], [FromScenario "bare-coreq-same-term" raw])
         AssumePriorOrConcurrent -> Just ([CqPriorOrConcurrent as], [FromScenario "bare-coreq-prior-or-concurrent" raw])
 
-compileOfferings :: CatalogFacts -> Scenario -> Set CourseId
+compileOfferings :: CatalogFacts -> Scenario -> Holds -> Set CourseId
                  -> Either CompileError (Map TermId TermOfferingMode, [TermId], [TermId], [Provenance])
-compileOfferings facts scen plannable = do
+compileOfferings facts scen holds plannable = do
   rs <- traverse one (scenHorizon scen)
   Right ( M.fromList [(t, m) | (t, m, _, _) <- rs]
         , [t | (t, _, True, _) <- rs]
@@ -242,9 +253,12 @@ compileOfferings facts scen plannable = do
       Just secs ->
         let keep s = secEligibility s `S.member` scenAllowedStatuses scen
                        && (scenTBAPolicy scen == IgnoreUnresolvedMeetingsAsRelaxation || null (ssUnresolved (secSchedule s)))
-            kept = M.filter (not . null) (M.map (filter keep) (M.restrictKeys secs plannable))
+            open = M.filter (not . null) (M.map (filter keep) (M.restrictKeys secs plannable))
+            (kept, conflicts) = aroundHolds holds t open
+            -- a registered section is kept whatever its meetings: one without a published time is as
+            -- unchecked as any other, so the model says so the same way
             usedTba = any (not . null . ssUnresolved . secSchedule) (concat (M.elems kept))
-        in Right (t, SectionConstrained kept (conflictPairs kept), usedTba, [])
+        in Right (t, SectionConstrained kept conflicts, usedTba, [])
       Nothing -> case scenOfferingProjection scen of
         ExactSchedulesOnly -> Left (MissingTermSchedule t)
         ProjectBySeason bySeason -> case M.lookup season bySeason of
@@ -258,7 +272,7 @@ compileOfferings facts scen plannable = do
             case [(cs, p) | HistoricalSnapshot src' s cs p <- cfOfferings facts, src' == src, s == season] of
               ((cs, p) : _) ->
                 let prov = FromHistoricalTerm src t p
-                in Right (t, CourseProjected (M.fromSet (const prov) (cs `S.intersection` plannable)), False, [prov])
+                in Right (t, CourseProjected (M.fromSet (const prov) ((cs `S.intersection` plannable) `S.difference` pinnedSet holds)), False, [prov])
               [] -> Left (MissingHistoricalSnapshot t season)
 
 -- | A structural check that @rel@ admits every feasible plan of @ref@ without raising its completion quarter
@@ -271,6 +285,7 @@ verifyRelaxes ref rel = if null errs then Right () else Left errs
       [ wellFormed "ref" ref, wellFormed "rel" rel
       , ["horizon differs" | probTerms ref /= probTerms rel]
       , ["held courses differ" | M.keysSet (probHeld ref) /= M.keysSet (probHeld rel)]
+      , ["committed sections differ" | probCommitted ref /= probCommitted rel]
       , ["slots differ" | slotKeys ref /= slotKeys rel]
       , ["degree floor differs" | probDegreeUnitFloor ref /= probDegreeUnitFloor rel]
       , [ "held course units differ in " <> showT sid

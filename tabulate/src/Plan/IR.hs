@@ -3,6 +3,7 @@ module Plan.IR
   ( CompiledCoreq (..)
   , TermOfferingMode (..)
   , Problem (..)
+  , CommittedSection (..), CommitmentNote (..), pinnedCourses
   , Relaxation (..), BoundReference (..), ModelKind (..)
   , PlannedCourse (..), PlannedTerm (..), PlanSolution (..)
   , OptimalityBounds (..), SolveOutcome (..), SolveResult (..), SolverBackend (..)
@@ -20,7 +21,7 @@ import qualified Data.Set as S
 import Data.Text (Text)
 
 import Plan.Facts
-import Plan.Scenario (DoubleCountPolicy (..), ElectiveReference)
+import Plan.Scenario (DoubleCountPolicy (..), ElectiveReference, Standing (..))
 
 data CompiledCoreq
   = CqPriorOrConcurrent (NonEmpty CourseId)
@@ -52,7 +53,39 @@ data Problem = Problem
   , probAllowSlack :: Bool
   , probModelKind :: ModelKind
   , probAssumptions :: [Provenance]
+  , probCommitted :: [CommittedSection]
+    -- ^ sections the student already holds. The rest of the problem is already shaped around them: a
+    -- counted one is its course's only offering, clashing sections of other courses are gone from the
+    -- term, and the cap makes room. What is left for a solver is 'pinnedCourses'.
   } deriving (Eq, Show)
+
+-- | A stated section found in its term's schedule, and what a reader must know about it.
+data CommittedSection = CommittedSection
+  { csTerm :: TermId
+  , csCrn :: Crn
+  , csCourse :: CourseId
+  , csStanding :: Standing
+  , csAttempted :: Maybe HalfUnits   -- ^ the course's fixed catalog units; 'Nothing' when no loaded snapshot fixes them
+  , csCounted :: Bool                -- ^ every plan takes the course here: registered, and not already held
+  , csNotes :: [CommitmentNote]
+  } deriving (Eq, Show)
+
+data CommitmentNote
+  = PrerequisiteNotShown Text
+    -- ^ a prerequisite that neither the record nor an earlier registration meets, in the catalog's words;
+    -- the commitment is kept regardless
+  | OverlapsCommitted Crn    -- ^ another stated section of the term whose published meetings collide with it
+  | MeetingTimeUnresolved    -- ^ one of its meetings has no published time, so nothing was checked against it
+  | AlreadyHeld
+    -- ^ the record already counts the course: a registration reserves its time and units and adds
+    -- nothing; a waitlist only keeps its time free
+  deriving (Eq, Show)
+
+-- | The courses every plan must take, each in its term and section: the registered sections of courses
+-- not already held.
+pinnedCourses :: Problem -> Map CourseId (TermId, Crn)
+pinnedCourses prob = M.fromList
+  [(csCourse c, (csTerm c, csCrn c)) | c <- probCommitted prob, csCounted c]
 
 -- | Provably enlarges the feasible set of a named reference problem.
 data Relaxation

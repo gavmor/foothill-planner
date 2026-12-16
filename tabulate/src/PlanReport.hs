@@ -6,7 +6,9 @@ module PlanReport
   , horizonTerms
   , horizonTermsFor
   , horizonTermsFrom
+  , horizonIndex
   , withCap
+  , withCommitments
   , scenario
   , programSlots
   , renderPlan
@@ -17,9 +19,11 @@ import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath (takeDirectory)
 import Data.Char (isDigit)
 import Data.List (intercalate, isPrefixOf, isSuffixOf, nub, sortOn)
+import Data.Maybe (isJust)
 import qualified Data.Set as S
 
 import Capacity (Capacity (..), defaultRules, estimateCapacity, loads)
+import Commitment
 import Planner
 import Prereq
 import Programs (auditSlug, programsDir)
@@ -36,6 +40,8 @@ data World = World
   , wOfferings   :: [[Offering]]
   , wTermNames   :: [String]
   , wCapacity    :: Capacity   -- ^ what the academic record says about units a quarter
+  , wCommitted   :: [(Int, Committed)]
+    -- ^ sections the student already holds, by 0-based term; every plan over this world keeps them
   }
 
 -- | The schedule snapshots a data directory holds, as (term code, path), earliest first.
@@ -88,6 +94,13 @@ horizonTermsFrom n snaps
                                 | otherwise = (i, v) : go (i : seen) rest
     startYear = maximum (0 : [y | (c, _) <- snaps, let (y, _, _) = season c])
 
+-- | Where a snapshot's term code (@\"2027W\"@) falls in a laid-out horizon: the first quarter that reads
+-- that snapshot's file. 'Nothing' when no snapshot has the code or the horizon does not reach it.
+horizonIndex :: [(String, FilePath)] -> [(String, FilePath)] -> String -> Maybe Int
+horizonIndex snaps horizon code = do
+  path <- lookup code snaps
+  lookup path (zip (map snd horizon) [0 ..])
+
 -- | The eight quarters to plan through, from the bundled snapshots.
 horizonTerms :: FilePath -> IO [(String, FilePath)]
 horizonTerms = horizonTermsFor 8
@@ -113,7 +126,7 @@ loadWorld foothillXml ucscXml terms = do
       prefs = case capUnits capacity of
         Just c | not (pCapFixed prefs0) -> prefs0 { pMaxUnits = c }
         _ -> prefs0
-  pure (World slots prefs ass fh uc offs (map fst terms) capacity)
+  pure (World slots prefs ass fh uc offs (map fst terms) capacity [])
   where
     readT f = readFile f >>= either (\e -> fail (f ++ ": " ++ e)) pure . parseTranscript
 
@@ -132,7 +145,7 @@ passingCodes t = S.fromList
 -- transcript) reduce the slots they are assumed to satisfy and count as prerequisite equivalents.
 -- Returns the config plus the assumptions that were applied.
 scenario :: World -> [Slot] -> Bool -> (Config, [Assumption])
-scenario w majorSlots assumeUcsc = (Config slots (wPrefs w) held (wOfferings w), applied)
+scenario w majorSlots assumeUcsc = (Config slots (wPrefs w) held (wOfferings w) (wCommitted w), applied)
   where
     ucscPassed = passingCodes (wUcsc w)
     applied = [a | assumeUcsc, a <- wAssumptions w, asUcsc a `S.member` ucscPassed]
@@ -161,18 +174,27 @@ meetingStr sec
     ms = secMeetings sec
     note = timeNote sec
 
-renderPlan :: [String] -> Plan -> String
-renderPlan termNames p = unlines $
+-- | The plan as text. The unit cap is used only to say where the stated commitments meet it: a term whose
+-- registered sections already exceed it, and a term a waitlisted seat would push over it.
+renderPlan :: Double -> [String] -> Plan -> String
+renderPlan cap termNames p = unlines $
   concat
-    [ [ "-- " ++ name ++ " (" ++ fmtU (plUnits p !! t) ++ " units)" ]
+    [ [ "-- " ++ name ++ " (" ++ fmtU (plUnits p !! t) ++ " units" ++ withWaitlist t ++ ")" ]
       ++ concat
-           [ [ "   " ++ ofId o ++ "  " ++ ofTitle o ++ "  [" ++ fmtU (fromRational (ofUnits o)) ++ "u]  " ++ secName s ++ "  CRN " ++ secCrn s
-             , "      " ++ meetingStr s
-             , "      " ++ secModality s ++ " | " ++ secStatus s ++ (if null (secSeats s) then "" else " (" ++ secSeats s ++ ")")
-             , "      fills: " ++ (let fs = [slId (siSlot (fiSlot f)) | f <- plFills p, fiCourse f == ofId o] in if null fs then "(none)" else unwords fs)
-             , "      prerequisite: " ++ prereqNote o (pkStatus pk)
-             ]
-           | pk <- plPicks p, pkTerm pk == t, let o = pkOffer pk, let s = pkSection pk ]
+           [ [ "   " ++ courseLine pk ++ standingTag pk ]
+               ++ sectionLines pk
+               ++ [ "      fills: " ++ (let fs = [slId (siSlot (fiSlot f)) | f <- plFills p, fiCourse f == ofId (pkOffer pk)] in if null fs then "(none)" else unwords fs)
+                  , "      prerequisite: " ++ prereqNote pk
+                  ]
+           | pk <- plPicks p, pkTerm pk == t ]
+      ++ concat
+           [ [ "   WAITLISTED, counted in nothing above: " ++ courseLine pk ]
+               ++ sectionLines pk
+               ++ [ "      its meeting times are kept free, and " ++ ofId (pkOffer pk) ++ " is not planned again in this term"
+                  , "      prerequisite: " ++ prereqNote pk
+                  ]
+           | pk <- plWaitlisted p, pkTerm pk == t ]
+      ++ [ "   ! " ++ note | note <- overlapNotes t ++ capNotes t ]
     | (t, name) <- zip [0 ..] termNames
     ]
   ++ [ ""
@@ -180,12 +202,58 @@ renderPlan termNames p = unlines $
          ++ (let u = [slId (siSlot s) ++ (if slCount (siSlot s) > 1 then "#" ++ show (siIdx s) else "") | s <- plUnfilled p] in if null u then "none" else unwords u)
      , "score: " ++ show (fromIntegral (round (plScore p * 100) :: Int) / 100 :: Double)
      ]
+  ++ [ "registered and waitlisted sections are as the request stated them, matched to the schedule snapshot by CRN: "
+         ++ "their times, seats and status are the snapshot's, not the live schedule's"
+     | not (null stated) ]
   where
-    prereqNote o st = case st of
-      PrOK -> if null (ofPrereq o) then "none listed" else "met (" ++ ofPrereq o ++ ")"
-      PrCheck t -> "CHECK - " ++ t
-      PrUnmet cs -> "met only if earlier-term plan completes " ++ unwords cs
+    stated = [pk | pk <- plPicks p, isJust (pkStanding pk)] ++ plWaitlisted p
+    statedIn t = [pk | pk <- stated, pkTerm pk == t]
+    courseLine pk =
+      let o = pkOffer pk
+          s = pkSection pk
+      in ofId o ++ "  " ++ ofTitle o ++ "  [" ++ fmtU (fromRational (ofUnits o)) ++ "u]  " ++ secName s ++ "  CRN " ++ secCrn s
+    sectionLines pk =
+      let s = pkSection pk
+      in [ "      " ++ meetingStr s
+         , "      " ++ secModality s ++ " | " ++ secStatus s ++ (if null (secSeats s) then "" else " (" ++ secSeats s ++ ")")
+         ]
+    standingTag pk = case pkStanding pk of
+      Just Registered -> "  REGISTERED, kept as stated"
+      _ -> ""
+    waitUnits = unitsWithWaitlist p
+    withWaitlist t
+      | waitUnits !! t /= plUnits p !! t = "; " ++ fmtU (waitUnits !! t) ++ " if the waitlisted seat opens"
+      | otherwise = ""
+    -- Two stated sections whose published times collide: the planner keeps both and says so.
+    overlapNotes t =
+      [ "CRN " ++ secCrn (pkSection a) ++ " and CRN " ++ secCrn (pkSection b)
+          ++ ", both stated in the request, overlap in their published meeting times"
+      | (i, a) <- zip [0 :: Int ..] (statedIn t), b <- drop (i + 1) (statedIn t)
+      , sectionOverlap (pkSection a) (pkSection b) == Clash ]
+    capNotes t
+      | null (statedIn t) = []
+      | registeredUnits t > cap =
+          ["the registered sections alone carry " ++ fmtU (registeredUnits t) ++ " units, over the cap of " ++ fmtU cap ++ ": nothing is added to this term"]
+      | waitUnits !! t > cap =
+          ["if the waitlisted seat opens this term carries " ++ fmtU (waitUnits !! t) ++ " units, over the cap of " ++ fmtU cap]
+      | otherwise = []
+    registeredUnits t = sum [fromRational (ofUnits (pkOffer pk)) | pk <- plPicks p, pkTerm pk == t, pkStanding pk == Just Registered]
+    prereqNote pk = case (pkStatus pk, pkStanding pk) of
+      (PrOK, _) -> if null (ofPrereq o) then "none listed" else "met (" ++ ofPrereq o ++ ")"
+      (PrCheck t, _) -> "CHECK - " ++ t
+      (PrUnmet cs, Nothing) -> "met only if earlier-term plan completes " ++ unwords cs
+      (PrUnmet cs, Just _) ->
+        "NOT SHOWN AS MET - the record and the earlier terms of this plan hold none of " ++ unwords cs
+          ++ " (" ++ ofPrereq o ++ ")"
+      where o = pkOffer pk
 
 -- | The same world with the cap set: for tests that pin an outcome at a given load.
 withCap :: Double -> World -> World
 withCap c w = w { wPrefs = (wPrefs w) { pMaxUnits = c } }
+
+-- | The same world with the student's stated commitments for one of its terms, found in that term's
+-- snapshot by CRN. Commitments already on the world for other terms stay; this term's are replaced.
+withCommitments :: Int -> [Commitment] -> World -> Either [CommitmentError] World
+withCommitments t stated w = do
+  found <- resolveCommitments (concat (take 1 (drop t (wOfferings w)))) stated
+  pure w { wCommitted = [tc | tc@(t', _) <- wCommitted w, t' /= t] ++ [(t, c) | c <- found] }

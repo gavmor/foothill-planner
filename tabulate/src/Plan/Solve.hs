@@ -235,6 +235,15 @@ buildModelOn terms prob = Model
 
     takeOnce = [sumVars (M.findWithDefault [] c xByCourse) .<=. constE 1 | c <- S.toList usable]
 
+    -- A course the student is registered in is taken in its own term; the problem already offers it
+    -- nowhere else and in no other section. A horizon that stops short of that term, or cannot carry the
+    -- course, has no plan: the completion quarter is pushed past its own upper bound.
+    pinCons =
+      [ case lookup t (zip terms [1 :: Int ..]) >>= \i -> M.lookup (c, i) xVars of
+          Just x -> MIP.varExpr x .==. constE 1
+          Nothing -> MIP.varExpr tVar .>=. constE (nTerms + 1)
+      | (c, (t, _)) <- M.toList (pinnedCourses prob) ]
+
     attemptedOf c = unHalf (fromMaybe 0 (M.lookup c (probAttemptedUnits prob)))
     capExprAt i = foldl' (\e (c, v) -> e + fromIntegral (attemptedOf c) * MIP.varExpr v) 0
                          (M.findWithDefault [] i xByTerm)
@@ -365,7 +374,7 @@ buildModelOn terms prob = Model
           , MIP.objExpr = MIP.varExpr tVar
           }
       , MIP.constraints = concat
-          [ takeOnce, capCons, prereqCons, coreqCons, barCons, sectionCons, conflictCons
+          [ takeOnce, pinCons, capCons, prereqCons, coreqCons, barCons, sectionCons, conflictCons
           , slotCons, mutexCons, floorCons, completionCons, slackCons ]
       , MIP.varDomains = domains
       }

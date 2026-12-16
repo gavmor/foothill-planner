@@ -61,6 +61,7 @@ problem nTerms cap cs slots = Problem
   , probAllowSlack = False
   , probModelKind = ExactModel
   , probAssumptions = []
+  , probCommitted = []
   }
   where ts = map term [1 .. nTerms]
 
@@ -100,6 +101,7 @@ grantScenario n cap grants = Scenario
   , scenDegreeUnitFloor = Nothing
   , scenTermCaps = M.fromList [(term i, ExplicitTermCap cap fixture) | i <- [1 .. n]]
   , scenClearedChecks = M.empty
+  , scenCommitments = []
   , scenAllowedStatuses = S.singleton OpenSection
   , scenTBAPolicy = RejectUnresolvedMeetings
   , scenOfferingProjection = ExactSchedulesOnly

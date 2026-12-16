@@ -14,6 +14,7 @@ module Plan.Session
   , GrantScopePolicy (..), GrantScope (..), IgnoredGrant (..), scopeGrants
   , UnfillableSlot (..), BlockedCourse (..), unfillableSlots, renderUnfillableSlot
   , Completion (..), sessionCompletion
+  , sessionCommitments, sessionCommittedLoads, CommittedLoad (..), committedLoads, renderCommitmentNote
   , BoundClaim (..)
   , buildScenario
   , runSession
@@ -42,6 +43,7 @@ import qualified Data.Text as T
 import Plan.Adapt
   ( AdaptDiagnostic (..), Adapted (..), AdaptedAssumptions (..), SnapshotField (..), TranscriptRow (..)
   , gradeCounts, heldFromTranscript )
+import Plan.Commitments (renderHoldError)
 import Plan.Compile (CompileError (..), compileProblem, unitRecordFor, verifyRelaxes)
 import Plan.DegreeFigures (Figure (..), basisNote)
 import Plan.Facts
@@ -66,6 +68,7 @@ data SessionConfig = SessionConfig
     -- audit's degree line printed them; the result's assumption list repeats which
   , scTermCapSource :: TermCapSource                    -- ^ the same source for every term in the horizon
   , scClearedChecks :: M.Map ClearanceKey Provenance    -- ^ clearance keys the user explicitly states
+  , scCommitments :: [SectionHold]                      -- ^ sections the student already holds; see "Commitment"
   , scDoubleCount :: DoubleCountPolicy
   , scElectives :: ElectivePolicy
   , scBareCoreqs :: BareCoreqPolicy
@@ -301,6 +304,7 @@ buildScenarioDetailed cfg adapted scope listed
       , scenDegreeUnitFloor = scDegreeUnitFloor cfg
       , scenTermCaps = M.fromList resolvedCaps
       , scenClearedChecks = scClearedChecks cfg
+      , scenCommitments = scCommitments cfg
       , scenAllowedStatuses = scAllowedStatuses cfg
       , scenTBAPolicy = scTBAPolicy cfg
       , scenOfferingProjection = scOfferingProjection cfg
@@ -556,7 +560,8 @@ planSummary result = T.intercalate "\n" $ case sessionProblem result of
         , "model: " <> renderModelKind (srModelKind solved)
         , claimLine result solved
         , tiesLine (srOutcome solved)
-        ] ++ renderUnfillable result
+        ] ++ renderCommitments prob Nothing
+          ++ renderUnfillable result
           ++ renderAssumptions result
           ++ renderIgnoredGrants result
           ++ renderSlotUnitAssumptions result solved
@@ -568,6 +573,7 @@ planSummary result = T.intercalate "\n" $ case sessionProblem result of
         , unitsLine sol
         , tiesLine (srOutcome solved)
         ] ++ renderTerms prob sol
+          ++ renderCommitments prob (Just sol)
           ++ renderSlots sol
           ++ renderAssumptions result
           ++ renderIgnoredGrants result
@@ -626,8 +632,9 @@ renderTerms prob sol = "terms:" : concatMap one (zip [1 :: Int ..] (solTerms sol
     projected t = case M.lookup t (probOfferings prob) of
       Just (CourseProjected _) -> " (projected)"
       _ -> ""
+    registered t pc = fmap fst (M.lookup (pcCourse pc) (pinnedCourses prob)) == Just t
     one (i, pt) =
-      let courses = map renderCourse (ptCourses pt)
+      let courses = [renderCourse pc <> (if registered (ptTerm pt) pc then " registered" else "") | pc <- ptCourses pt]
           pieces = courses ++ [renderUnits (ptElectiveSlack pt) <> " units elective slack" | ptElectiveSlack pt /= 0]
       in [ "  " <> tshow i <> ". " <> unTerm (ptTerm pt) <> projected (ptTerm pt) <> ": "
              <> (if null pieces then "(empty)" else T.intercalate ", " pieces) ]
@@ -637,6 +644,71 @@ renderCourse pc =
   unCourse (pcCourse pc)
     <> maybe "" (\crn -> " (CRN " <> unCrn crn <> ")") (pcCrn pc)
     <> " " <> renderUnits (pcAttempted pc) <> "u"
+
+-- | The stated sections a run planned around; empty when nothing compiled or none was stated.
+sessionCommitments :: SessionResult -> [CommittedSection]
+sessionCommitments = either (const []) probCommitted . sessionProblem
+
+-- | One term that holds a commitment: what a plan carries in it, what it would carry if every waitlisted
+-- seat in it opened, and the term's cap as stated.
+data CommittedLoad = CommittedLoad
+  { clTerm :: TermId
+  , clPlanned :: HalfUnits       -- ^ the plan's courses, and a registration for a course already held
+  , clIfWaitlisted :: HalfUnits  -- ^ 'clPlanned' plus the waitlisted sections' units, where known
+  , clCap :: HalfUnits
+  } deriving (Eq, Show)
+
+-- | 'committedLoads' of the run's main plan; empty when there is none.
+sessionCommittedLoads :: SessionResult -> [CommittedLoad]
+sessionCommittedLoads result = case (sessionProblem result, sessionSolve result >>= mainSolution . srOutcome) of
+  (Right prob, Just sol) -> committedLoads prob sol
+  _ -> []
+
+committedLoads :: Problem -> PlanSolution -> [CommittedLoad]
+committedLoads prob sol =
+  [ CommittedLoad t planned (planned + waitlisted) (M.findWithDefault 0 t (probTermCaps prob) + reserved)
+  | t <- nub (map csTerm (probCommitted prob))
+  , let here = [c | c <- probCommitted prob, csTerm c == t]
+        -- a registration for a held course is in no plan: the compile took its units off the cap instead
+        reserved = sum [u | c <- here, csStanding c == Registered, not (csCounted c), Just u <- [csAttempted c]]
+        waitlisted = sum [u | c <- here, csStanding c == Waitlisted, Just u <- [csAttempted c]]
+        planned = reserved + sum [sum (map pcAttempted (ptCourses pt)) + max 0 (ptElectiveSlack pt) | pt <- solTerms sol, ptTerm pt == t]
+  ]
+
+-- | What the request stated the student already holds, what each means for the plan, and what a reader
+-- should check. With a plan, each such term's load with and without its waitlisted sections.
+renderCommitments :: Problem -> Maybe PlanSolution -> [Text]
+renderCommitments prob plan = case probCommitted prob of
+  [] -> []
+  held ->
+    "commitments (stated in the planning request and matched to the schedule snapshot by CRN; their times and seats are the snapshot's, not the live schedule's):"
+      : concatMap line held ++ maybe [] (map load . committedLoads prob) plan
+  where
+    line c =
+      ( "  - " <> unTerm (csTerm c) <> " " <> standing c <> ": " <> unCourse (csCourse c)
+          <> " (CRN " <> unCrn (csCrn c) <> ")" <> maybe ", units not fixed by any loaded snapshot" (\u -> " " <> renderUnits u <> "u") (csAttempted c)
+          <> "; " <> meaning c )
+        : ["      note: " <> renderCommitmentNote n | n <- csNotes c]
+    standing c = case csStanding c of
+      Registered -> "registered"
+      Waitlisted -> "waitlisted"
+    meaning c = case (csStanding c, csCounted c) of
+      (Registered, True) -> "in every plan, in this section"
+      (Registered, False) -> "in no plan as a course: it reserves its time and its units in the term"
+      (Waitlisted, _) -> "in no plan and counted toward nothing: its times are kept free, and the course is not planned in this term"
+    load l =
+      "  " <> unTerm (clTerm l) <> " units: " <> renderUnits (clPlanned l) <> " of a cap of " <> renderUnits (clCap l)
+        <> (if clIfWaitlisted l /= clPlanned l
+              then "; " <> renderUnits (clIfWaitlisted l) <> " if the waitlisted seat opens"
+                     <> (if clIfWaitlisted l > clCap l then ", which is over the cap" else "")
+              else "")
+
+renderCommitmentNote :: CommitmentNote -> Text
+renderCommitmentNote note = case note of
+  PrerequisiteNotShown why -> "prerequisite not shown as met: " <> why <> "; the commitment is kept as stated"
+  OverlapsCommitted crn -> "its published meeting times overlap CRN " <> unCrn crn <> ", which the request also states"
+  MeetingTimeUnresolved -> "it has a meeting with no published time, so no conflict with it could be checked"
+  AlreadyHeld -> "the record already counts this course"
 
 renderSlots :: PlanSolution -> [Text]
 renderSlots sol
@@ -770,7 +842,9 @@ renderUnits (HalfUnits n)
   | otherwise = tshow (n `div` 2) <> ".5"
 
 renderCompileError :: CompileError -> Text
-renderCompileError = T.pack . show
+renderCompileError err = case err of
+  CommitmentRejected why -> renderHoldError why
+  _ -> T.pack (show err)
 
 renderTermCapError :: TermId -> Text -> Text
 renderTermCapError t msg = unTerm t <> ": " <> msg

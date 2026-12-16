@@ -55,6 +55,7 @@ problem nTerms cap cs slots = Problem
   , probAllowSlack = False
   , probModelKind = ExactModel
   , probAssumptions = []
+  , probCommitted = []
   }
   where ts = map term [1 .. nTerms]
 

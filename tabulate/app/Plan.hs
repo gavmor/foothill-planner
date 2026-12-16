@@ -58,5 +58,5 @@ run o dataDir foothill ucsc = do
           p = planRolling 2 cfg
       putStrLn ("== " ++ title)
       forM_ applied $ \a -> putStrLn ("   assumes " ++ asUcsc a ++ ": " ++ asNote a)
-      putStr (renderPlan (wTermNames w) p)
+      putStr (renderPlan (pMaxUnits (wPrefs w)) (wTermNames w) p)
       putStrLn ""

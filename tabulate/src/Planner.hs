@@ -8,6 +8,10 @@
 -- leaf with no conflict-free sections is rejected). Slots are processed from heaviest to lightest; each is
 -- filled by an already-chosen course (free), a new course, or skipped. The bound is the current score plus
 -- free fills plus a fractional-knapsack relaxation of the remaining slots under the remaining unit capacity.
+--
+-- Sections the student already holds ('cfgCommitted', see "Commitment") are not searched over. A registered
+-- section is in every plan from the start, with its units and its time; a waitlisted one only keeps its
+-- time free. The search adds courses around both.
 module Planner
   ( Config (..)
   , Pick (..)
@@ -15,6 +19,7 @@ module Planner
   , Plan (..)
   , plan
   , planRolling
+  , unitsWithWaitlist
   , unlockValues
   , slotWeight
   , expand
@@ -23,12 +28,13 @@ module Planner
   , SlotInst (..)
   ) where
 
-import Data.List (sortBy)
-import Data.Maybe (fromMaybe)
+import Data.List (partition, sortBy)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Ord (comparing, Down (..))
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 
+import Commitment
 import Prereq
 import Requirements
 import Schedule
@@ -38,26 +44,35 @@ data Config = Config
   , cfgPrefs     :: Prefs
   , cfgHeld      :: S.Set String         -- codes held now (completed, or assumed equivalent)
   , cfgOfferings :: [[Offering]]         -- per term, in chronological order
+  , cfgCommitted :: [(Int, Committed)]   -- sections already held, by 0-based term; outside the terms: ignored
   }
 
 data SlotInst = SlotInst { siSlot :: Slot, siIdx :: Int } deriving (Eq, Show)
 
 data Pick = Pick
-  { pkTerm    :: Int
-  , pkOffer   :: Offering
-  , pkSection :: Section
-  , pkStatus  :: PrereqStatus
+  { pkTerm     :: Int
+  , pkOffer    :: Offering
+  , pkSection  :: Section
+  , pkStatus   :: PrereqStatus
+  , pkStanding :: Maybe Standing   -- Nothing: the planner chose it; Just: the request stated it
   } deriving (Show)
 
 data Fill = Fill { fiSlot :: SlotInst, fiCourse :: String } deriving (Show)
 
 data Plan = Plan
-  { plPicks    :: [Pick]
-  , plFills    :: [Fill]
-  , plScore    :: Double
-  , plUnits    :: [Double]
-  , plUnfilled :: [SlotInst]
+  { plPicks      :: [Pick]       -- the planner's choices and the registered sections it planned around
+  , plFills      :: [Fill]
+  , plScore      :: Double
+  , plUnits      :: [Double]     -- per term, registered sections included, waitlisted ones not
+  , plUnfilled   :: [SlotInst]
+  , plWaitlisted :: [Pick]       -- stated waitlists: in no other field; only their times were kept free
   } deriving (Show)
+
+-- | Each term's units if every waitlisted seat in it opens.
+unitsWithWaitlist :: Plan -> [Double]
+unitsWithWaitlist p =
+  [ u + sum [fromRational (ofUnits (pkOffer k)) | k <- plWaitlisted p, pkTerm k == t]
+  | (t, u) <- zip [0 ..] (plUnits p) ]
 
 slotWeight :: Prefs -> Slot -> Double
 slotWeight prefs s = case slWeight s of
@@ -71,28 +86,32 @@ slotWeight prefs s = case slWeight s of
 planRolling :: Int -> Config -> Plan
 planRolling window cfg
   | n <= window = plan cfg
-  | otherwise = finish (go 0 (cfgHeld cfg) (cfgSlots cfg) [] [] [])
+  | otherwise = finish (go 0 (cfgHeld cfg) (cfgSlots cfg) [] [] [] [])
   where
     n = length (cfgOfferings cfg)
     prefs = cfgPrefs cfg
-    go t held slots picks fills units
-      | t >= n = (picks, fills, units, slots)
-      | null slots = (picks, fills, units ++ replicate (n - t) 0, slots)
+    committedFrom t = [tc | tc@(t', _) <- cfgCommitted cfg, t' >= t, t' < n]
+    go t held slots picks fills units waits
+      | t >= n = (picks, fills, units, slots, waits)
+      -- with nothing left to fill, the terms that hold a commitment are still planned, to carry it
+      | null slots, null (committedFrom t) = (picks, fills, units ++ replicate (n - t) 0, slots, waits)
       | otherwise =
           let -- a course already planned is not offered again: nobody takes it twice
               ahead = [filter ((`S.notMember` held) . ofId) offs | offs <- take window (drop t (cfgOfferings cfg))]
-              sub = plan cfg { cfgSlots = slots, cfgHeld = held, cfgOfferings = ahead }
+              sub = plan cfg { cfgSlots = slots, cfgHeld = held, cfgOfferings = ahead
+                             , cfgCommitted = [(t' - t, c) | (t', c) <- committedFrom t] }
               now = [k | k <- plPicks sub, pkTerm k == 0]
+              waitNow = [k { pkTerm = t } | k <- plWaitlisted sub, pkTerm k == 0]
               ids = map (ofId . pkOffer) now
               done = [f | f <- plFills sub, fiCourse f `elem` ids]
               doneCount s = length [() | f <- done, slId (siSlot (fiSlot f)) == slId s]
               slots' = [s { slCount = slCount s - doneCount s } | s <- slots, slCount s - doneCount s > 0]
               unitsNow = sum [fromRational (ofUnits (pkOffer k)) | k <- now]
-          in go (t + 1) (S.union held (S.fromList ids)) slots' (picks ++ [k { pkTerm = t } | k <- now]) (fills ++ done) (units ++ [unitsNow])
-    finish (picks, fills, units, slots) = Plan
+          in go (t + 1) (S.union held (S.fromList ids)) slots' (picks ++ [k { pkTerm = t } | k <- now]) (fills ++ done) (units ++ [unitsNow]) (waits ++ waitNow)
+    finish (picks, fills, units, slots, waits) = Plan
       { plPicks = picks, plFills = fills
       , plScore = sum [slotWeight prefs (siSlot (fiSlot f)) | f <- fills]
-      , plUnits = units, plUnfilled = expand prefs slots }
+      , plUnits = units, plUnfilled = expand prefs slots, plWaitlisted = waits }
 
 expand :: Prefs -> [Slot] -> [SlotInst]
 expand prefs slots =
@@ -114,8 +133,16 @@ isMajor s = slGroup s == majorGroup
 isLab :: Slot -> Bool
 isLab s = slId s == "5-lab"
 
--- | A course chosen for a term, section still open.
-data CPick = CPick { cpTerm :: Int, cpOffer :: Offering, cpStatus :: PrereqStatus }
+-- | A course chosen for a term, section still open -- unless the student is already registered in one.
+data CPick = CPick { cpTerm :: Int, cpOffer :: Offering, cpStatus :: PrereqStatus, cpPinned :: Maybe Section }
+
+-- | Every section the student holds a place in in a term, whatever the standing: its time is taken.
+busyIn :: Config -> Int -> [Section]
+busyIn cfg t = [cdSection c | (t', c) <- cfgCommitted cfg, t' == t]
+
+-- | The sections of a course the search may still choose in a term: open, and clear of every held one.
+freeSections :: [Section] -> Offering -> [Section]
+freeSections busy = filter (\s -> not (any (sectionsConflict s) busy)) . openSections
 
 data St = St
   { stPicks :: [CPick]
@@ -144,14 +171,16 @@ options cfg s
     cover o = length [() | s' <- cfgSlots cfg, ofId (cpOffer o) `elem` slCodes s']
     rank o = (checkPenalty (cpStatus o), negate (cover o), ofUnits (cpOffer o), cpTerm o)
     opts =
-      [ CPick t off st
+      [ CPick t off st Nothing
       | (t, offs) <- zip [0 ..] (cfgOfferings cfg)
       , off <- offs
       , ofId off `elem` slCodes s
       , ofUnits off > 0
-      , not (null (openSections off))
+      , ofId off `notElem` waitlisted t   -- a place on its waitlist is held already: not planned again that term
+      , not (null (freeSections (busyIn cfg t) off))
       , Just st <- [viable t off]
       ]
+    waitlisted t = [ofId (cdOffer c) | (t', c) <- cfgCommitted cfg, t' == t, cdStanding c == Waitlisted]
     earlier t = S.fromList [ofId o | ts <- take t (cfgOfferings cfg), o <- ts]
     viable t off = case prereqStatus (cfgHeld cfg) (ofPrereq off) of
       PrOK -> Just PrOK
@@ -165,21 +194,27 @@ checkPenalty (PrCheck _) = 0.5   -- placement / audition / prose: unavoidable bu
 checkPenalty (PrUnmet _) = 0.1
 checkPenalty PrOK = 0
 
--- | Best conflict-free section assignment for the courses in one term; Nothing if none exists.
-assignTerm :: [CPick] -> Maybe ([Pick], Double)
-assignTerm picks = go (sortBy (comparing (length . openSections . cpOffer)) picks) [] 0 Nothing
+-- | Best conflict-free section assignment for the courses in one term, clear of the sections already held
+-- there; Nothing if none exists. A pinned pick keeps its section and is never a reason to fail: two
+-- registered sections that overlap are the student's to resolve, and are reported, not planned away.
+assignTerm :: [Section] -> [CPick] -> Maybe ([Pick], Double)
+assignTerm busy picks = fmap withPinned (go (sortBy (comparing (length . sectionsOf)) free) [] 0 Nothing)
   where
+    (pinned, free) = partition (isJust . cpPinned) picks
+    kept = [Pick (cpTerm p) (cpOffer p) sec (cpStatus p) (Just Registered) | p <- pinned, Just sec <- [cpPinned p]]
+    withPinned (chosen, score) = (kept ++ chosen, score)
+    sectionsOf = freeSections busy . cpOffer
     go [] chosen acc best = case best of
       Just (_, b) | b >= acc -> best
       _ -> Just (reverse chosen, acc)
     go (p : ps) chosen acc best = foldl' try best cands
       where
-        cands = sortBy (comparing (Down . sectionPref)) (openSections (cpOffer p))
-        optimistic = acc + sum [maximum (map sectionPref (openSections (cpOffer q))) | q <- ps]
+        cands = sortBy (comparing (Down . sectionPref)) (sectionsOf p)
+        optimistic = acc + sum [maximum (map sectionPref (sectionsOf q)) | q <- ps, not (null (sectionsOf q))]
         try b sec
           | maybe False ((>= optimistic + sectionPref sec) . snd) b = b
           | any (\q -> sectionsConflict (pkSection q) sec) chosen = b
-          | otherwise = go ps (Pick (cpTerm p) (cpOffer p) sec (cpStatus p) : chosen) (acc + sectionPref sec) b
+          | otherwise = go ps (Pick (cpTerm p) (cpOffer p) sec (cpStatus p) Nothing : chosen) (acc + sectionPref sec) b
 
 -- | Fractional knapsack: value/weight items under capacity.
 knapsack :: Double -> [(Double, Double)] -> Double
@@ -210,8 +245,16 @@ unlockValues cfg = M.fromListWith (+)
       | otherwise = walk (S.insert x seen) (directDeps x ++ xs)
 
 plan :: Config -> Plan
-plan cfg = finish (phase2 (go priority (St [] [] 0 (map (const 0) terms)) Nothing))
+plan cfg = finish (phase2 (go priority start Nothing))
   where
+    -- What the student already holds. A registered section starts in the plan: its units are in the term's
+    -- load, it can fill slots for free, and it counts as completed for later terms.
+    committed = [tc | tc@(t, _) <- cfgCommitted cfg, t >= 0, t < nTerms]
+    registered = [(t, c) | (t, c) <- committed, cdStanding c == Registered]
+    start = St
+      [CPick t (cdOffer c) (prereqStatus (cfgHeld cfg) (ofPrereq (cdOffer c))) (Just (cdSection c)) | (t, c) <- registered]
+      [] 0
+      [sum [fromRational (ofUnits (cdOffer c)) | (t', c) <- registered, t' == t] | t <- [0 .. nTerms - 1]]
     -- Two phases, by lexicographic priority: first everything except General Education electives
     -- (writing, math, majors, goals), then the GE slots, which may be filled for free by phase-1 courses
     -- or by new courses in the capacity that is left. This keeps the weight-2 slots from multiplying the search.
@@ -237,14 +280,20 @@ plan cfg = finish (phase2 (go priority (St [] [] 0 (map (const 0) terms)) Nothin
     unlockOf c = M.findWithDefault 0 c unlockMap
     unlockDesc = sortBy (comparing Down) (M.elems unlockMap)   -- distinct courses earn distinct bonuses, so k more picks earn at most the top k
 
-    finish Nothing = Plan [] [] 0 (replicate nTerms 0) insts
+    finish Nothing = Plan [] [] 0 (replicate nTerms 0) insts (waitlistedAfter [])
     finish (Just (st, picks, total)) = Plan
       { plPicks = sortBy (comparing pkTerm) picks
       , plFills = reverse (stFills st)
       , plScore = total
       , plUnits = stUnits st
       , plUnfilled = [si | si <- insts, not (any ((== si) . fiSlot) (stFills st))]
+      , plWaitlisted = waitlistedAfter picks
       }
+    -- A waitlisted section, with its prerequisite read against what is held and what the plan takes earlier.
+    waitlistedAfter picks =
+      [ Pick t (cdOffer c) (cdSection c) (prereqStatus before (ofPrereq (cdOffer c))) (Just Waitlisted)
+      | (t, c) <- committed, cdStanding c == Waitlisted
+      , let before = S.union (cfgHeld cfg) (S.fromList [ofId (pkOffer k) | k <- picks, pkTerm k < t]) ]
 
     -- A course may fill at most one GE-class slot (lab exempt) and one major slot; with double counting
     -- off it may fill only one slot overall. Multi-count slots with distinct_subjects need different subjects.
@@ -273,6 +322,8 @@ plan cfg = finish (phase2 (go priority (St [] [] 0 (map (const 0) terms)) Nothin
               coNeed = codesIn (ofCoreq o)
               coOk = null coNeed || any (`S.member` heldThrough picks (cpTerm p)) coNeed
           in case st of
+               -- a registration is a fact: its prerequisite is reported with the pick, never enforced
+               _ | isJust (cpPinned p) -> Just p { cpStatus = st }
                PrUnmet _ -> Nothing
                PrCheck _ | not (null laterNeed) -> Nothing
                _ | not coOk -> Nothing
@@ -287,17 +338,20 @@ plan cfg = finish (phase2 (go priority (St [] [] 0 (map (const 0) terms)) Nothin
                   | i <- remaining, not (free i), Just u <- [minUnitsOf (siSlot i)] ]
       in stScore st + freeW + knapsack remCap items + sum (take (length items) unlockDesc)
 
+    -- The prerequisite penalties the search charged: a pinned pick was not chosen, so it carries none.
+    penalties ps = sum [checkPenalty (cpStatus p) | p <- ps, not (isJust (cpPinned p))]
+
     -- Leaf: settle prerequisites, assign sections per term; keep the better total.
     leaf st best
-      | maybe False (\(_, _, b) -> stScore st + sum (map (checkPenalty . cpStatus) (stPicks st)) <= b) best = best   -- cannot beat best even if every penalty vanishes
+      | maybe False (\(_, _, b) -> stScore st + penalties (stPicks st) <= b) best = best   -- cannot beat best even if every penalty vanishes
       | otherwise = case settle (stPicks st) of
       Nothing -> best
-      Just settled -> case traverse (\t -> assignTerm [p | p <- settled, cpTerm p == t]) [0 .. nTerms - 1] of
+      Just settled -> case traverse (\t -> assignTerm (busyIn cfg t) [p | p <- settled, cpTerm p == t]) [0 .. nTerms - 1] of
           Nothing -> best
           Just rs ->
             let picks = concatMap fst rs
                 -- pick penalties were charged on the optimistic status; re-charge on the settled one
-                adjust = sum (map (checkPenalty . cpStatus) (stPicks st)) - sum (map (checkPenalty . cpStatus) settled)
+                adjust = penalties (stPicks st) - penalties settled
                 total = stScore st + adjust + sum (map snd rs)
             in case best of
                  Just (_, _, b) | b >= total -> best
