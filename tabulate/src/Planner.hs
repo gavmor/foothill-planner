@@ -230,6 +230,8 @@ knapsack cap items = go cap (sortBy (comparing (\(v, w) -> Down (v / max 1e-9 w)
 
 -- | Unlock value: a course that is a (transitive) prerequisite of an unmet major slot earns a fraction of
 -- that slot's weight, so a two-term horizon still starts long chains (e.g. 48C -> 1A -> 1B -> 1C -> 1D).
+-- A prerequisite that a held or registered course already meets unlocks nothing more: its other
+-- alternatives are no step toward the slot, so "MATH 47 or MATH 48C" earns MATH 47 nothing once 48C is in hand.
 unlockValues :: Config -> M.Map String Double
 unlockValues cfg = M.fromListWith (+)
   [ (x, 0.3 * slotWeight (cfgPrefs cfg) s * fromIntegral (slCount s))
@@ -237,7 +239,10 @@ unlockValues cfg = M.fromListWith (+)
   , x <- S.toList (S.unions (map transDeps (slCodes s))) ]
   where
     offerById = M.fromList [(ofId o, o) | ts <- cfgOfferings cfg, o <- ts]
-    directDeps c = maybe [] (codesIn . ofPrereq) (M.lookup c offerById)
+    inHand = S.union (cfgHeld cfg) (S.fromList [ofId (cdOffer c) | (_, c) <- cfgCommitted cfg, cdStanding c == Registered])
+    directDeps c = concat
+      [ cs | o <- maybe [] pure (M.lookup c offerById), cl <- clauses (ofPrereq o)
+      , let cs = codesIn cl, not (any (`S.member` inHand) cs) ]
     transDeps c = walk S.empty (directDeps c)
     walk seen [] = seen
     walk seen (x : xs)
@@ -333,7 +338,9 @@ plan cfg = finish (phase2 (go priority start Nothing))
       let remCap = sum [max 0 (cap - u) | u <- stUnits st]
           pickedIds = [ofId (cpOffer p) | p <- stPicks st]
           free i = any (`elem` slCodes (siSlot i)) pickedIds
-          freeW = sum [slotWeight prefs (siSlot i) | i <- remaining, free i]
+          -- a slot a registered course fills earns its term's early bonus too; the first term's is the most
+          freeFactor = if null registered then 1 else 1 + 0.02 * fromIntegral (nTerms - 1)
+          freeW = sum [slotWeight prefs (siSlot i) * freeFactor | i <- remaining, free i]
           items = [ (slotWeight prefs (siSlot i) * (1 + 0.02 * fromIntegral (nTerms - 1)), u)
                   | i <- remaining, not (free i), Just u <- [minUnitsOf (siSlot i)] ]
       in stScore st + freeW + knapsack remCap items + sum (take (length items) unlockDesc)
@@ -366,7 +373,10 @@ plan cfg = finish (phase2 (go priority start Nothing))
         w = slotWeight prefs s
         pickedIds = [ofId (cpOffer p) | p <- stPicks st]
         reusable = [c | c <- pickedIds, c `elem` slCodes s, allowed st si c]
-        reuse b c = go rest st { stFills = Fill si c : stFills st, stScore = stScore st + w } b
+        -- A registered course was never a new pick, so the slot it fills is credited with its term here:
+        -- otherwise a second course taken early for the same slot would outscore the one already in hand.
+        registeredBonus c = sum (take 1 [earlyBonus w (cpTerm p) | p <- stPicks st, ofId (cpOffer p) == c, isJust (cpPinned p)])
+        reuse b c = go rest st { stFills = Fill si c : stFills st, stScore = stScore st + w + registeredBonus c } b
         newOpts = sortBy (comparing (\o -> (checkPenalty (cpStatus o), cpTerm o)))
           [ o | o <- optsOf s
           , ofId (cpOffer o) `notElem` pickedIds

@@ -235,6 +235,16 @@ plannerTests = testGroup "schedule logic"
           assertEqual "status" [PrUnmet ["MATH 1B"]] (map pkStatus (plPicks p))
           assertEqual "fills" ["e"] [slId (siSlot (fiSlot f)) | f <- plFills p]
           assertBool (renderPlan 12 ["Winter"] p) ("prerequisite: NOT SHOWN AS MET" `isInfixOf` renderPlan 12 ["Winter"] p)
+      , testCase "a second way into a course the registration already opens is not added beside it" $ do
+          -- MATH 47 and MATH 48C each open MATH 1A and each meet area 2; registered in one, the other earns nothing
+          let w = [ offering "MATH 48C" 5 "" [(section "c" full [meeting "L" "TTh 1:30 PM-3:45 PM"]) { secCrn = "700" }]
+                  , offering "MATH 47" 6 "" [section "p" full [meeting "L" "MW 9:00 AM-10:15 AM"]] ]
+              s = [offering "MATH 1A" 5 "MATH 47 or MATH 48C or equivalent." [section "a" full [meeting "L" "MW 9:00 AM-10:15 AM"]]]
+              slots = [slot "2" "math" ["MATH 47", "MATH 48C"], slot "math1a" "major" ["MATH 1A"]]
+              p = plan (Config slots prefs { pWeights = ("major", 6) : pWeights prefs } S.empty [w, s] (holding' w [Commitment "700" Registered]))
+          assertEqual "picks" [("MATH 48C", 0), ("MATH 1A", 1)] [(ofId (pkOffer k), pkTerm k) | k <- plPicks p]
+          assertEqual "area 2 is the registered course's" [("2", "MATH 48C"), ("math1a", "MATH 1A")]
+            (sort [(slId (siSlot (fiSlot f)), fiCourse f) | f <- plFills p])
       , testCase "a rolling plan longer than its window carries the first term's commitments" $ do
           let p = planRolling 1 (Config heldSlots prefs { pMaxUnits = 10 } S.empty [heldTerm, heldTerm] (holding heldTerm))
           assertEqual "registered once, in its own term" [("R 1", 0)] [(ofId (pkOffer k), pkTerm k) | k <- plPicks p, pkStanding k == Just Registered]
