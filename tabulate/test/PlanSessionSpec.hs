@@ -53,6 +53,7 @@ terrenceConfig capacity applicability = SessionConfig
   , scElectives = unnamedSlack
   , scBareCoreqs = RejectUnverifiedBareCoreq
   , scApplicability = applicability
+  , scGrantScope = RejectUnknownGrantSlots
   , scAssumeListedSlotUnits = False
   , scGradePolicy = GradePolicy False False False
   , scAllowedStatuses = S.singleton OpenSection
@@ -160,7 +161,7 @@ planSessionTests = testGroup "Plan.Session"
       assertBool "every term cap carries the capacity note"
         (and [isCapacityNote source | source <- M.elems (scenTermCaps scenario)])
       let grantProv = FromScenario "grant-rule" "a stated grant from the fixture test"
-          grant = SlotGrant (SlotId "select-3") 1 Nothing grantProv
+          grant = SlotGrant (SlotId "select-3") 1 Nothing grantProv "WRIT 2"
           withGrant = adapted { adAssumptions = (adAssumptions adapted) { aaGrants = [grant] } }
       grantedScenario <- either (assertFailure . show) pure (buildScenario cfg withGrant)
       assertEqual "the grant reaches the scenario" [grant] (scenSlotGrants grantedScenario)
@@ -206,6 +207,9 @@ planSessionTests = testGroup "Plan.Session"
         other -> assertFailure ("slack over a concrete pool should be a verified relaxation, got " ++ show other)
       assertBool "bound wording" (T.isInfixOf "claim: lower bound relative to the unrelaxed scenario under the same stated assumptions" summary)
   , listedSlotUnitTests
+  , grantScopeTests
+  , projectedHorizonTests
+  , unfillableSlotTests
   ]
 
 isCapacityNote :: TermCapSource -> Bool
@@ -279,6 +283,7 @@ synConfig listed = SessionConfig
   , scElectives = NoExtraElectives
   , scBareCoreqs = RejectUnverifiedBareCoreq
   , scApplicability = FailOnUnknown
+  , scGrantScope = RejectUnknownGrantSlots
   , scAssumeListedSlotUnits = listed
   , scGradePolicy = GradePolicy False False False
   , scAllowedStatuses = S.singleton OpenSection
@@ -286,6 +291,159 @@ synConfig listed = SessionConfig
   , scOfferingProjection = ExactSchedulesOnly
   , scSolverConfig = solverConfig
   }
+
+-- Grants, projection and blocked slots on a one-course record -------------------------------------------
+
+-- | One count slot listing FUT 1, which term T1 offers, on a record that holds nothing.
+oneCourse :: AdaptedAssumptions -> Adapted
+oneCourse assumptions = synAdapted
+  { adSlots = [RequirementSlot lst "one course" Major (S.singleton fut1) (Just 1) Nothing False S.empty synProv]
+  , adTranscript = []
+  , adAssumptions = assumptions
+  , adDiagnostics = []
+  }
+
+actingGrant, listedGrant :: SlotGrant
+actingGrant = SlotGrant (SlotId "major-acting-i") 1 Nothing (FromScenario "ucsc-assumption" "THEA 20") "THEA 20"
+listedGrant = SlotGrant lst 1 Nothing (FromScenario "ucsc-assumption" "WRIT 2") "WRIT 2"
+
+skipping :: SessionConfig
+skipping = (synConfig False) { scGrantScope = SkipUnknownGrantSlots }
+
+grantScopeTests :: TestTree
+grantScopeTests = testGroup "grants naming a slot the chosen requirements lack"
+  [ testCase "skipped: the run succeeds, lists the grant with what stated it, and no claim input carries it" $ do
+      result <- runSession skipping (oneCourse (AdaptedAssumptions M.empty [listedGrant, actingGrant]))
+      gsIgnored (sessionGrants result) @?= [IgnoredGrant (SlotId "major-acting-i") "THEA 20" 1]
+      gsApplied (sessionGrants result) @?= [listedGrant]
+      sessionCompletion result @?= CompletesIn 0
+      assertBool "the applied grant is a stated assumption" (sgProvenance listedGrant `elem` sessionAssumptions result)
+      assertBool "the ignored grant is not" (sgProvenance actingGrant `notElem` sessionAssumptions result)
+      fmap probSlotGrants (sessionProblem result) @?= Right [listedGrant]
+      let summary = planSummary result
+      assertBool (T.unpack summary) ("ignored grants: 1 of 2 stated" `T.isInfixOf` summary)
+      assertBool (T.unpack summary) ("  - slot major-acting-i, stated by THEA 20" `T.isInfixOf` summary)
+  , testCase "an equivalence still holds its course when the same assumption's grant is skipped" $ do
+      let equivalence = M.singleton fut1 (HeldCourse Nothing (FromScenario "ucsc-assumption" "THEA 20"))
+      result <- runSession skipping (oneCourse (AdaptedAssumptions equivalence [actingGrant]))
+      fmap (M.member fut1 . probHeld) (sessionProblem result) @?= Right True
+      sessionCompletion result @?= CompletesIn 0
+  , testCase "every grant inapplicable: the summary says so and the plan comes from the remaining facts" $ do
+      result <- runSession skipping (oneCourse (AdaptedAssumptions M.empty [actingGrant]))
+      gsApplied (sessionGrants result) @?= []
+      sessionCompletion result @?= CompletesIn 1
+      assertBool (T.unpack (planSummary result)) ("ignored grants: all 1 stated" `T.isInfixOf` planSummary result)
+  , testCase "rejecting is still the default policy's behaviour: the compile fails on the unknown slot" $ do
+      result <- runSession (synConfig False) (oneCourse (AdaptedAssumptions M.empty [actingGrant]))
+      sessionProblem result @?= Left (UnknownGrantSlot (SlotId "major-acting-i"))
+      gsIgnored (sessionGrants result) @?= []
+  ]
+
+-- | T1 is published and offers nothing the slot wants; FUT 1 ran only in an old fall. No summer exists.
+projectedRecord :: Adapted
+projectedRecord = (oneCourse (AdaptedAssumptions M.empty []))
+  { adCatalog = (adCatalog synAdapted)
+      { cfOfferings =
+          [ ExactTermSchedule t1 M.empty synProv
+          , HistoricalSnapshot (TermId "2025F") Fall (S.singleton fut1) synProv ]
+      }
+  }
+
+projectedConfig :: SessionConfig
+projectedConfig = (synConfig False)
+  { scHorizon = [HorizonTerm t1 Spring True, HorizonTerm (TermId "2027M") Summer False, HorizonTerm (TermId "2027F") Fall False]
+  , scOfferingProjection = ProjectBySeason (M.fromList [(Summer, NothingOffered), (Fall, ProjectFrom (TermId "2025F"))])
+  }
+
+projectedHorizonTests :: TestTree
+projectedHorizonTests = testGroup "projected quarters"
+  [ testCase "a course that only a projected fall offers is planned there, past a summer that offers nothing" $ do
+      result <- runSession projectedConfig projectedRecord
+      sessionCompletion result @?= CompletesIn 3
+      sessionClaim result @?= Just (UnderProjectedOfferings [TermId "2027M", TermId "2027F"])
+      mapM_ (\check -> checkVerdict check @?= Right ()) (sessionChecks result)
+      let summary = planSummary result
+      assertBool (T.unpack summary) ("claim: optimal under projected offerings: completion quarter 3" `T.isInfixOf` summary)
+      assertBool (T.unpack summary) ("not a verified schedule" `T.isInfixOf` summary)
+      assertBool (T.unpack summary) ("  2. 2027M (projected): (empty)" `T.isInfixOf` summary)
+      assertBool (T.unpack summary) ("  3. 2027F (projected): FUT 1 5u" `T.isInfixOf` summary)
+      assertBool "the published term is not marked" ("  1. T1: (empty)" `T.isInfixOf` summary)
+      assertBool "the projection source is a stated assumption" ("projected 2025F -> 2027F" `T.isInfixOf` summary)
+  , testCase "without projection the same horizon does not compile: no snapshot stands in silently" $ do
+      result <- runSession projectedConfig { scOfferingProjection = ExactSchedulesOnly } projectedRecord
+      sessionProblem result @?= Left (MissingTermSchedule (TermId "2027M"))
+  , testCase "a projected model is never worded as a bound, and never as exact once meetings are also ignored" $ do
+      let plan = PlanSolution 3 10 10 Nothing [] M.empty
+          projected = UnderProjectedOfferings [TermId "2027F"]
+          stopped = FeasibleNotProvenOptimal plan (OptimalityBounds (Just 2) Nothing "budget")
+      mapM_ (\outcome -> do
+               let text = claimText projected outcome
+               assertBool (T.unpack text) ("under projected offerings" `T.isInfixOf` text)
+               assertBool (T.unpack text) ("stricter or looser" `T.isInfixOf` text)
+               assertBool (T.unpack text) (not ("bound" `T.isInfixOf` text)))
+        [ProvenOptimal plan [], stopped, ProvenInfeasible ["none"]]
+      assertBool "an incumbent is not called optimal"
+        (not ("optimal under projected offerings" `T.isInfixOf` claimText projected stopped))
+      prob <- synCompile projectedConfig projectedRecord
+      scen <- either (assertFailure . show) pure (buildScenario projectedConfig projectedRecord)
+      let mixed = prob { probModelKind = RelaxedModel RefExactSameScenario
+                           (RelaxedSectionConflicts [TermId "2027F"] NE.:| [RelaxedUnresolvedMeetings [t1]]) }
+      case boundClaim (adCatalog projectedRecord) (adSlots projectedRecord) scen mixed of
+        UnverifiedRelaxation _ -> pure ()
+        other -> assertFailure ("ignored meetings are a relaxation, not a projection: " ++ show other)
+  ]
+
+clearanceKey :: ClearanceKey
+clearanceKey = ClearanceKey "FUT 1 prerequisite 1"
+
+-- | FUT 1 behind a prose-only prerequisite: unplannable until the scenario states the clearance.
+gatedRecord :: Adapted
+gatedRecord = (oneCourse (AdaptedAssumptions M.empty []))
+  { adCatalog = (adCatalog synAdapted)
+      { cfPrereqs = M.singleton fut1 [RequiresClearance clearanceKey "placement by assessment" Nothing] }
+  }
+
+unfillableSlotTests :: TestTree
+unfillableSlotTests = testGroup "slots the loaded snapshots cannot fill"
+  [ testCase "an uncleared prose prerequisite on a slot's only course is named, with its key" $ do
+      result <- runSession (synConfig False) gatedRecord
+      sessionUnfillable result @?= [UnfillableSlot lst [BlockedCourse fut1 [clearanceKey] []]]
+      sessionCompletion result @?= NeverInHorizon 1
+      let summary = planSummary result
+      assertBool (T.unpack summary) ("slots the loaded snapshots cannot fill (1)" `T.isInfixOf` summary)
+      assertBool (T.unpack summary) ("FUT 1 needs a stated clearance: FUT 1 prerequisite 1" `T.isInfixOf` summary)
+  , testCase "stating the clearance makes the slot fillable" $ do
+      let cleared = M.singleton clearanceKey (FromScenario "clearance" "the test states the placement is met")
+      result <- runSession (synConfig False) { scClearedChecks = cleared } gatedRecord
+      sessionUnfillable result @?= []
+      sessionCompletion result @?= CompletesIn 1
+  , testCase "a course behind a blocked prerequisite is out of reach too, and its waivable clause is named" $ do
+      -- FUT 3 needs FUT 1 "or placement"; FUT 1 itself is behind the prose-only prerequisite.
+      let hedge = ClearanceKey "FUT 3 prerequisite 1"
+          chained = gatedRecord
+            { adSlots = [RequirementSlot lst "one course" Major (S.singleton fut3) (Just 1) Nothing False S.empty synProv]
+            , adCatalog = (adCatalog gatedRecord)
+                { cfPrereqs = M.fromList
+                    [ (fut1, [RequiresClearance clearanceKey "placement by assessment" Nothing])
+                    , (fut3, [RequiresClearance hedge "FUT 1 or placement" (Just (fut1 NE.:| []))]) ]
+                }
+            }
+          stated key = M.singleton key (FromScenario "clearance" "the test states it")
+      result <- runSession (synConfig False) chained
+      sessionUnfillable result @?=
+        [UnfillableSlot lst [BlockedCourse fut3 [] [(Just hedge, [fut1])], BlockedCourse fut1 [clearanceKey] []]]
+      sessionCompletion result @?= NeverInHorizon 1
+      assertBool (T.unpack (planSummary result))
+        ("FUT 3 waits on a prerequisite none of whose courses can be taken (FUT 1), which stating the clearance FUT 3 prerequisite 1 waives; FUT 1 needs a stated clearance: FUT 1 prerequisite 1"
+           `T.isInfixOf` planSummary result)
+      waived <- runSession (synConfig False) { scClearedChecks = stated hedge } chained
+      sessionUnfillable waived @?= []
+      sessionCompletion waived @?= CompletesIn 1
+      -- Clearing FUT 1 instead puts it in reach, but FUT 3 then follows it: two quarters, and one term is not enough.
+      viaPrerequisite <- runSession (synConfig False) { scClearedChecks = stated clearanceKey } chained
+      sessionUnfillable viaPrerequisite @?= []
+      sessionCompletion viaPrerequisite @?= NeverInHorizon 1
+  ]
 
 synCompile :: SessionConfig -> Adapted -> IO Problem
 synCompile cfg ad = case buildScenario cfg ad of

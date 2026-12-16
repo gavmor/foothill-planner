@@ -10,9 +10,9 @@ module AuditFormatSpec (auditFormatTests) where
 import Data.Char (isSpace)
 import Data.List (nub, sort)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertEqual, assertFailure, testCase)
+import Test.Tasty.HUnit (assertEqual, assertFailure, testCase, (@?=))
 
-import Ingest.Audit (Row (..), SlotRule, foothillDoc, loadSlotRules, parseRows, reconcile, requirementSlots, slotRulesPath, unmatchedRules)
+import Ingest.Audit (DegreeUnits (..), Row (..), SlotRule, degreeUnits, foothillDoc, loadSlotRules, parseRows, reconcile, requirementSlots, slotRulesPath, unmatchedRules)
 import Ingest.Pesc (PescDoc (..), PescSession (..))
 import Requirements (Slot (..))
 import TestPaths (testData)
@@ -75,6 +75,12 @@ auditFormatTests = testGroup "Degree Works audit formats (fictional audits)"
           assertEqual "sections" [("Area 1C", 1), ("Electives", 5), ("Not Counted", 1)]
             [(s, length [r | r <- rows, rwSection r == s]) | s <- ["Area 1C", "Electives", "Not Counted"]]
           assertEqual "discrepancies" [] bad
+      , testCase "the degree's own unit line is read, with the in-progress block beside it" $ do
+          printed <- fixture theatreLayout
+          degreeUnits printed @?= Just (DegreeUnits 90 23 0)
+          copied <- fixture mediaWeb
+          fmap (\d -> (duRequired d, duApplied d)) (degreeUnits copied) @?= Just (90, 23)
+          degreeUnits "Area 1A: English Composition   Still needed: 1 Class in ENGL C1000" @?= Nothing
       , testCase "the history becomes a PESC document with one session per quarter" $ do
           text <- fixture theatreLayout
           let (rows, _) = parseRows text

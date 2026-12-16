@@ -187,6 +187,7 @@ data SlotGrant = SlotGrant
   , sgCount :: Int
   , sgUnits :: Maybe HalfUnits
   , sgProvenance :: Provenance
+  , sgStatedBy :: Text   -- ^ what states it, e.g. the outside course of the assumption: @\"WRIT 2\"@
   } deriving (Eq, Show)
 
 data TermOfferingFact

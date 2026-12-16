@@ -233,7 +233,7 @@ planCompileTests = testGroup "compiling facts and a scenario into a problem"
               solAttemptedUnits solution @?= 26
               validateSolution p solution @?= Right ()
             other -> assertFailure ("solver: " ++ show other)
-          let grant = SlotGrant sid 1 (Just 8) fixture
+          let grant = SlotGrant sid 1 (Just 8) fixture "WRIT 2"
           pg <- compiled facts ss (scenario 1 100) { scenSlotGrants = [grant] }
           map slotMinCourses (probSlots pg) @?= [Just 1]
           map slotMinUnits (probSlots pg) @?= [Just 10]
@@ -244,7 +244,7 @@ planCompileTests = testGroup "compiling facts and a scenario into a problem"
               validateSolution pg solution @?= Right ()
             other -> assertFailure ("solver with grant: " ++ show other)
           failsWith "a count grant without units" (== SlotGrantMissingUnits sid) $
-            compileProblem facts ss (scenario 1 100) { scenSlotGrants = [SlotGrant sid 1 Nothing fixture] }
+            compileProblem facts ss (scenario 1 100) { scenSlotGrants = [SlotGrant sid 1 Nothing fixture "WRIT 2"] }
       , testCase "versioned theatre programs enforce both floors and core/support mutex" $ do
           let files = [("theatre-arts-aat-2026-2027", True), ("theatre-arts-aat-2025-2026-audit-scenario", False)]
               sid = SlotId "select-1"
@@ -300,8 +300,22 @@ planCompileTests = testGroup "compiling facts and a scenario into a problem"
       , testCase "high-school dual-enrollment sections cannot be allowed" $
           failsWith "dual enrollment refused" (== DualEnrollmentNotAllowedInScenario) $
             compileProblem (catalog 1 [(m1, counts 8)]) [] (scenario 1 20) { scenAllowedStatuses = S.fromList [OpenSection, DualEnrollmentHS] }
+      , testCase "a season with no snapshot is a term that offers nothing; a season the projection omits fails" $ do
+          let summer = TermId "2027M"
+              scen = (scenario 1 20)
+                { scenHorizon = [(term 1, Winter), (summer, Summer)]
+                , scenTermCaps = M.fromList [(term 1, ExplicitTermCap 20 fixture), (summer, ExplicitTermCap 20 fixture)]
+                , scenOfferingProjection = ProjectBySeason (M.singleton Summer NothingOffered)
+                }
+              facts = catalog 1 [(m1, counts 8)]
+          p <- compiled facts [slot "s-1" Major [m1]] scen
+          M.lookup summer (probOfferings p) @?= Just (CourseProjected M.empty)
+          assertBool "the empty term is a stated assumption"
+            (or [rule == "no-season-snapshot" | FromScenario rule _ <- probAssumptions p])
+          failsWith "a season the projection does not cover" (== MissingHistoricalSnapshot summer Summer) $
+            compileProblem facts [slot "s-1" Major [m1]] scen { scenOfferingProjection = ProjectBySeason M.empty }
       , testCase "a grant reduces a slot's count; a grant without units cannot count toward a unit slot" $ do
-          let grant = SlotGrant (SlotId "s-2") 1 Nothing fixture
+          let grant = SlotGrant (SlotId "s-2") 1 Nothing fixture "WRIT 2"
           p <- compiled (catalog 1 [(m1, counts 8)]) [(slot "s-2" GE [m1]) { slotMinCourses = Just 2 }]
                  (scenario 1 20) { scenSlotGrants = [grant] }
           map slotMinCourses (probSlots p) @?= [Just 1]

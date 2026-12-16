@@ -11,6 +11,9 @@ module Plan.Session
   , SessionConfig (..)
   , SessionResult (..), PlanCheck (..)
   , SlotUnitBasis (..), SlotUnitAssumption (..)
+  , GrantScopePolicy (..), GrantScope (..), IgnoredGrant (..), scopeGrants
+  , UnfillableSlot (..), BlockedCourse (..), unfillableSlots, renderUnfillableSlot
+  , Completion (..), sessionCompletion
   , BoundClaim (..)
   , buildScenario
   , runSession
@@ -64,6 +67,7 @@ data SessionConfig = SessionConfig
   , scElectives :: ElectivePolicy
   , scBareCoreqs :: BareCoreqPolicy
   , scApplicability :: ApplicabilityPolicy
+  , scGrantScope :: GrantScopePolicy
   , scAssumeListedSlotUnits :: Bool                  -- ^ @--assume-listed-slot-units@; see 'listedSlotUnits'
   , scGradePolicy :: GradePolicy
   , scAllowedStatuses :: Set SectionEligibility
@@ -91,8 +95,111 @@ data SessionResult = SessionResult
   , sessionSlotUnitAssumptions :: [SlotUnitAssumption]
     -- ^ the listed-slot figures the compiled model relied on (no source settled them); every one shapes the
     -- feasible set behind the claim, whether or not a returned plan assigns it
+  , sessionGrants :: GrantScope
+    -- ^ the stated grants the model counts, and the ones it left out under 'SkipUnknownGrantSlots'
+  , sessionUnfillable :: [UnfillableSlot]   -- ^ slots the loaded facts cannot fill; empty when nothing compiled
   , sessionClaim :: Maybe BoundClaim   -- ^ 'Nothing' when nothing compiled
   } deriving (Eq, Show)
+
+-- | What to do with a stated grant whose slot the loaded requirements do not have: the slot belongs to
+-- another program, or is a typo.
+data GrantScopePolicy
+  = RejectUnknownGrantSlots   -- ^ the compile fails with 'UnknownGrantSlot'
+  | SkipUnknownGrantSlots     -- ^ the grant is left out of the model and listed in 'gsIgnored'
+  deriving (Eq, Show)
+
+-- | A stated grant the model does not count: it reaches no slot, no assumption list and no claim.
+data IgnoredGrant = IgnoredGrant
+  { igSlot :: SlotId
+  , igStatedBy :: Text   -- ^ 'sgStatedBy' of the grant
+  , igCount :: Int
+  } deriving (Eq, Show)
+
+data GrantScope = GrantScope
+  { gsApplied :: [SlotGrant]
+  , gsIgnored :: [IgnoredGrant]
+  } deriving (Eq, Show)
+
+-- | Split the stated grants by whether the loaded requirements have their slot. Only grants are scoped: an
+-- assumption's equivalences name courses, not slots, and stay held whatever happens to its grants.
+scopeGrants :: GrantScopePolicy -> Adapted -> GrantScope
+scopeGrants policy adapted = case policy of
+  RejectUnknownGrantSlots -> GrantScope grants []
+  SkipUnknownGrantSlots -> GrantScope
+    (filter known grants)
+    [IgnoredGrant (sgSlot g) (sgStatedBy g) (sgCount g) | g <- grants, not (known g)]
+  where
+    grants = aaGrants (adAssumptions adapted)
+    slotIds = S.fromList (map slotId (adSlots adapted))
+    known g = sgSlot g `S.member` slotIds
+
+-- | A requirement slot that needs more than the courses a student could ever take or already holds can
+-- supply, so that more quarters over the same loaded snapshots cannot help; a snapshot that was not loaded
+-- may still offer its courses. Only prerequisites are followed: a course is out of reach when it is not
+-- plannable, or when one of its prerequisites lists no course that is held or itself in reach. Offerings and
+-- corequisites are not consulted, so a slot named here is unfillable, and a slot not named may still be.
+data UnfillableSlot = UnfillableSlot
+  { usSlot :: SlotId
+  , usBlocked :: [BlockedCourse]
+    -- ^ the slot's listed courses that are out of reach, then the prerequisite courses those wait on
+  } deriving (Eq, Show)
+
+-- | Why one course is out of reach. With neither list it is not plannable for another reason: no fixed units
+-- in a loaded snapshot, or an unverified corequisite.
+data BlockedCourse = BlockedCourse
+  { bcCourse :: CourseId
+  , bcNeedsClearance :: [ClearanceKey]
+    -- ^ prerequisites the catalog states only in prose: each must be stated for the course to be planned
+  , bcWaitsOn :: [(Maybe ClearanceKey, [CourseId])]
+    -- ^ prerequisites none of whose listed courses is in reach; stating the key, where there is one, waives it
+  } deriving (Eq, Show)
+
+unfillableSlots :: CatalogFacts -> M.Map ClearanceKey Provenance -> Problem -> [UnfillableSlot]
+unfillableSlots facts cleared prob =
+  [ UnfillableSlot (slotId s) (blockers S.empty (S.toList (slotCodes s `S.difference` inReach)))
+  | s <- probSlots prob, short s ]
+  where
+    prereqsOf c = M.findWithDefault [] c (probPrereqs prob)
+    -- Least fixed point: held courses, then every plannable course each of whose prerequisites has an
+    -- alternative already in reach.
+    inReach = grow (M.keysSet (probHeld prob))
+    grow reach =
+      let next = reach `S.union` S.filter (all (any (`S.member` reach) . NE.toList) . prereqsOf) (probPlannable prob)
+      in if next == reach then reach else grow next
+    have s = S.toList (slotCodes s `S.intersection` inReach)
+    short s = maybe False (> length (have s)) (slotMinCourses s)
+      || maybe False (> sum [M.findWithDefault 0 (slotId s, c) (probSlotUnits prob) | c <- have s]) (slotMinUnits s)
+    uncleared c = [(k, alts) | RequiresClearance k _ alts <- M.findWithDefault [] c (cfPrereqs facts), not (k `M.member` cleared)]
+    blocked c
+      | c `S.member` probPlannable prob = BlockedCourse c []
+          [ (waiver, NE.toList clause)
+          | clause <- prereqsOf c, not (any (`S.member` inReach) (NE.toList clause))
+          , let waiver = case [k | (k, Just alts) <- uncleared c, alts == clause] of
+                  k : _ -> Just k
+                  [] -> Nothing ]
+      | otherwise = BlockedCourse c [k | (k, Nothing) <- uncleared c] []
+    -- The courses asked about, then whatever they wait on, each once.
+    blockers _ [] = []
+    blockers seen (c : rest)
+      | c `S.member` seen || c `S.member` inReach = blockers seen rest
+      | otherwise = let b = blocked c in b : blockers (S.insert c seen) (rest ++ concatMap snd (bcWaitsOn b))
+
+-- | How soon the run's scenario completes, in horizon quarters, as far as the solve established.
+data Completion
+  = CompletesIn Int                  -- ^ proven: the minimum number of quarters
+  | CompletesWithin Int (Maybe Int)  -- ^ a plan finishing in this many; the proven lower bound, if any
+  | NeverInHorizon Int               -- ^ proven: no plan in any of the horizon's quarters (their count)
+  | CompletionUnknown
+  deriving (Eq, Show)
+
+sessionCompletion :: SessionResult -> Completion
+sessionCompletion result = case (sessionProblem result, srOutcome <$> sessionSolve result) of
+  (Right _, Just (ProvenOptimal sol _)) -> CompletesIn (solCompletionQuarter sol)
+  (Right _, Just (FeasibleNotProvenOptimal sol bounds))
+    | obLowerBoundQuarters bounds == Just (solCompletionQuarter sol) -> CompletesIn (solCompletionQuarter sol)
+    | otherwise -> CompletesWithin (solCompletionQuarter sol) (obLowerBoundQuarters bounds)
+  (Right prob, Just (ProvenInfeasible _)) -> NeverInHorizon (length (probTerms prob))
+  _ -> CompletionUnknown
 
 -- | The policy the @--assume-transferable-counts@ rule states: a course whose catalog transferability is
 -- 'TransferBoth' or 'TransferCSU' counts its earned units toward the given scope. Everything else stays
@@ -175,18 +282,18 @@ exercisedSlotUnits ambient sol =
 
 -- | Build the scenario. The only fact that can fail to resolve is a term cap; those errors name the term.
 buildScenario :: SessionConfig -> Adapted -> Either [Text] Scenario
-buildScenario cfg adapted = case buildScenarioDetailed cfg adapted (listedSlotUnits (scGradePolicy cfg) adapted) of
+buildScenario cfg adapted = case buildScenarioDetailed cfg adapted (scopeGrants (scGrantScope cfg) adapted) (listedSlotUnits (scGradePolicy cfg) adapted) of
   Right scen -> Right scen
   Left errs -> Left [renderTermCapError t m | (t, m) <- NE.toList errs]
 
-buildScenarioDetailed :: SessionConfig -> Adapted -> M.Map (SlotId, CourseId) (Either Text SlotUnitAssumption)
+buildScenarioDetailed :: SessionConfig -> Adapted -> GrantScope -> M.Map (SlotId, CourseId) (Either Text SlotUnitAssumption)
                       -> Either (NonEmpty (TermId, Text)) Scenario
-buildScenarioDetailed cfg adapted listed
+buildScenarioDetailed cfg adapted scope listed
   | not (null capErrors) = Left (NE.fromList capErrors)
   | otherwise = Right Scenario
       { scenHorizon = [(htTerm h, htSeason h) | h <- scHorizon cfg]
       , scenHeldCourses = scenarioHeld (scGradePolicy cfg) adapted
-      , scenSlotGrants = grants
+      , scenSlotGrants = gsApplied scope
       , scenQualifyingEarnedUnits = (scQualifyingEarnedUnits cfg, qualifyingProvenance (scQualifyingEarnedUnits cfg))
       , scenDegreeUnitFloor = scDegreeUnitFloor cfg
       , scenTermCaps = M.fromList resolvedCaps
@@ -201,7 +308,6 @@ buildScenarioDetailed cfg adapted listed
       , scenGradePolicy = scGradePolicy cfg
       }
   where
-    grants = aaGrants (adAssumptions adapted)
     resolved = [(htTerm h, resolveTermCap (scTermCapSource cfg)) | h <- scHorizon cfg]
     capErrors = [(t, msg) | (t, Left msg) <- resolved]
     resolvedCaps = [(t, ExplicitTermCap u p) | (t, Right (u, p)) <- resolved]
@@ -237,7 +343,7 @@ runSessionIterative engine budget cfg =
   runSessionWithSolver (\prob -> solveIterativeWithBudget budget engine prob) cfg
 
 runSessionWithSolver :: (Problem -> IO SolveResult) -> SessionConfig -> Adapted -> IO SessionResult
-runSessionWithSolver solver cfg adapted = case buildScenarioDetailed cfg adapted listed of
+runSessionWithSolver solver cfg adapted = case buildScenarioDetailed cfg adapted scope listed of
   Left errs ->
     let (t, msg) NE.:| _ = errs
     in pure (failed (map (uncurry renderTermCapError) (NE.toList errs)) (TermCapUnresolved t msg))
@@ -261,9 +367,12 @@ runSessionWithSolver solver cfg adapted = case buildScenarioDetailed cfg adapted
         , sessionChecks = checks
         , sessionAssumptions = nub (probAssumptions prob' ++ usedApplicability cfg prob' ++ map suaProvenance ambient)
         , sessionSlotUnitAssumptions = ambient
+        , sessionGrants = scope
+        , sessionUnfillable = unfillableSlots (adCatalog adapted) (scClearedChecks cfg) prob
         , sessionClaim = Just (boundClaim (adCatalog adapted) (adSlots adapted) scen prob)
         }
   where
+    scope = scopeGrants (scGrantScope cfg) adapted
     listed = listedSlotUnits (scGradePolicy cfg) adapted
     failed setup err = SessionResult
       { sessionDiagnostics = adDiagnostics adapted
@@ -273,6 +382,8 @@ runSessionWithSolver solver cfg adapted = case buildScenarioDetailed cfg adapted
       , sessionChecks = []
       , sessionAssumptions = []
       , sessionSlotUnitAssumptions = []
+      , sessionGrants = scope
+      , sessionUnfillable = []
       , sessionClaim = Nothing
       }
 
@@ -319,10 +430,14 @@ data BoundClaim
   = ExactUnderAssumptions
   | VerifiedRelaxation Text      -- ^ the unrelaxed reference scenario 'verifyRelaxes' checked
   | UnverifiedRelaxation [Text]  -- ^ why no reference was checked
+  | UnderProjectedOfferings [TermId]
+    -- ^ exact but for these projected terms. A projection is an assumption about which courses run, not a
+    -- relaxation: it can be stricter or looser than what the college publishes, so nothing bounds anything
   deriving (Eq, Show)
 
 -- | Only unnamed elective slack over a concrete pool has a compilable reference: the same scenario with
--- electives limited to that pool. Ignored meetings and projected terms stand for unknown timetables.
+-- electives limited to that pool. Ignored meetings stand for unknown timetables. A model whose only
+-- departure from exact is its projected terms is claimed as such, under 'UnderProjectedOfferings'.
 boundClaim :: CatalogFacts -> [RequirementSlot] -> Scenario -> Problem -> BoundClaim
 boundClaim facts slots scen prob = case probModelKind prob of
   ExactModel -> ExactUnderAssumptions
@@ -336,12 +451,17 @@ boundClaim facts slots scen prob = case probModelKind prob of
               ("the same scenario without unnamed elective slack, electives limited to a concrete pool of "
                  <> tshow (S.size pool) <> " course(s)")
             Left errs -> UnverifiedRelaxation errs
+    | all projectedOnly (NE.toList rels) ->
+        UnderProjectedOfferings (concat [ts | RelaxedSectionConflicts ts <- NE.toList rels])
     | otherwise -> UnverifiedRelaxation (case concatMap unverifiable (NE.toList rels) of
         [] -> ["no compilable reference scenario"]
         whys -> whys)
   where
     electiveOnly r = case r of
       RelaxedUnnamedElectiveUnits _ -> True
+      _ -> False
+    projectedOnly r = case r of
+      RelaxedSectionConflicts _ -> True
       _ -> False
     unverifiable r = case r of
       RelaxedUnnamedElectiveUnits _ -> []
@@ -365,6 +485,17 @@ claimText claim outcome = case (outcome, claim) of
   (ProvenOptimal _ _, UnverifiedRelaxation whys) ->
     "optimum of a modeled relaxation whose reference is not verified (" <> T.intercalate "; " whys
       <> "); no bound on the unrelaxed scenario is claimed"
+  (ProvenOptimal sol _, UnderProjectedOfferings ts) ->
+    "optimal under projected offerings: completion quarter " <> tshow (solCompletionQuarter sol)
+      <> " with " <> renderUnits (solAttemptedUnits sol)
+      <> " attempted units is the minimum for this scenario within the horizon, under the stated assumptions and "
+      <> projectionCaveat ts
+  (FeasibleNotProvenOptimal _ _, UnderProjectedOfferings ts) ->
+    "a feasible plan under projected offerings, not proven optimal, under the stated assumptions and "
+      <> projectionCaveat ts
+  (ProvenInfeasible _, UnderProjectedOfferings ts) ->
+    "infeasible within the horizon under projected offerings, under the stated assumptions and "
+      <> projectionCaveat ts
   (FeasibleNotProvenOptimal _ _, ExactUnderAssumptions) ->
     "a feasible plan under the stated assumptions, not proven optimal"
   (FeasibleNotProvenOptimal _ _, _) ->
@@ -379,6 +510,13 @@ claimText claim outcome = case (outcome, claim) of
       <> T.intercalate "; " whys <> "), so nothing is claimed about the unrelaxed scenario"
   (Unknown _, _) -> "none: the solver stopped without a plan or a proof"
   (SolverFailure _, _) -> "none: solver failure"
+
+-- | What every claim about a projected horizon carries: which terms are projected, and what that leaves open.
+projectionCaveat :: [TermId] -> Text
+projectionCaveat ts =
+  "the course lists projected for " <> renderTermList ts
+    <> "; a projected term has no sections, seats or meeting times, so this is not a verified schedule, and a "
+    <> "projection can be stricter or looser than what the college actually runs"
 
 -- | Only the ambiguities an override actually resolved count as relied-on assumptions.
 usedApplicability :: SessionConfig -> Problem -> [Provenance]
@@ -402,8 +540,10 @@ planSummary result = T.intercalate "\n" $ case sessionProblem result of
   Left err
     | not (null (sessionSetupErrors result)) ->
         ["scenario setup failed:"] ++ map ("  - " <>) (sessionSetupErrors result) ++ [diagnosticsLine result]
-    | otherwise -> ["compile error: " <> renderCompileError err, "ties: n/a (no compiled problem)", diagnosticsLine result]
-  Right _ -> case sessionSolve result of
+    | otherwise ->
+        ["compile error: " <> renderCompileError err, "ties: n/a (no compiled problem)"]
+          ++ renderIgnoredGrants result ++ [diagnosticsLine result]
+  Right prob -> case sessionSolve result of
     Nothing -> ["compile error: no solve result", diagnosticsLine result]
     Just solved -> case mainSolution (srOutcome solved) of
       Nothing ->
@@ -411,16 +551,21 @@ planSummary result = T.intercalate "\n" $ case sessionProblem result of
         , "model: " <> renderModelKind (srModelKind solved)
         , claimLine result solved
         , tiesLine (srOutcome solved)
-        ] ++ renderAssumptions result ++ renderSlotUnitAssumptions result solved ++ [diagnosticsLine result]
+        ] ++ renderUnfillable result
+          ++ renderAssumptions result
+          ++ renderIgnoredGrants result
+          ++ renderSlotUnitAssumptions result solved
+          ++ [diagnosticsLine result]
       Just sol ->
         [ "outcome: " <> renderOutcome (srOutcome solved)
         , "model: " <> renderModelKind (srModelKind solved)
         , claimLine result solved
         , unitsLine sol
         , tiesLine (srOutcome solved)
-        ] ++ renderTerms sol
+        ] ++ renderTerms prob sol
           ++ renderSlots sol
           ++ renderAssumptions result
+          ++ renderIgnoredGrants result
           ++ renderSlotUnitAssumptions result solved
           ++ [validationLine result, diagnosticsLine result]
 
@@ -469,13 +614,17 @@ unitsLine sol =
     <> ", earned " <> renderUnits (solEarnedUnits sol)
     <> ", degree-floor " <> maybe "n/a" renderUnits (solDegreeFloorUnits sol)
 
-renderTerms :: PlanSolution -> [Text]
-renderTerms sol = "terms:" : concatMap one (zip [1 :: Int ..] (solTerms sol))
+-- | A projected term says so on its own line: its courses carry no CRN because it has no sections.
+renderTerms :: Problem -> PlanSolution -> [Text]
+renderTerms prob sol = "terms:" : concatMap one (zip [1 :: Int ..] (solTerms sol))
   where
+    projected t = case M.lookup t (probOfferings prob) of
+      Just (CourseProjected _) -> " (projected)"
+      _ -> ""
     one (i, pt) =
       let courses = map renderCourse (ptCourses pt)
           pieces = courses ++ [renderUnits (ptElectiveSlack pt) <> " units elective slack" | ptElectiveSlack pt /= 0]
-      in [ "  " <> tshow i <> ". " <> unTerm (ptTerm pt) <> ": "
+      in [ "  " <> tshow i <> ". " <> unTerm (ptTerm pt) <> projected (ptTerm pt) <> ": "
              <> (if null pieces then "(empty)" else T.intercalate ", " pieces) ]
 
 renderCourse :: PlannedCourse -> Text
@@ -495,6 +644,47 @@ renderAssumptions :: SessionResult -> [Text]
 renderAssumptions result = case sessionAssumptions result of
   [] -> ["assumptions: none"]
   provs -> "assumptions:" : map ("  - " <>) (map renderProvenance provs)
+
+-- | The stated grants the model left out, so no reader takes their credit as applied.
+renderIgnoredGrants :: SessionResult -> [Text]
+renderIgnoredGrants result = case gsIgnored scope of
+  [] -> []
+  ignored -> header (length ignored) : map line ignored
+  where
+    scope = sessionGrants result
+    why = "the chosen requirements have no such slot, so the grant counts toward nothing and no claim relies on it"
+    header n
+      | null (gsApplied scope) = "ignored grants: all " <> tshow n <> " stated; " <> why <> ":"
+      | otherwise = "ignored grants: " <> tshow n <> " of " <> tshow (n + length (gsApplied scope)) <> " stated; " <> why <> ":"
+    line g =
+      "  - slot " <> unSlot (igSlot g) <> ", stated by " <> igStatedBy g
+        <> (if igCount g > 1 then " (" <> tshow (igCount g) <> " times)" else "")
+
+-- | Why more quarters of the same snapshots would not help, where the compiled problem shows it.
+renderUnfillable :: SessionResult -> [Text]
+renderUnfillable result = case sessionUnfillable result of
+  [] -> []
+  slots ->
+    ("slots the loaded snapshots cannot fill (" <> tshow (length slots) <> "): each needs more than the courses that can be taken or are held supply, so more quarters of the same snapshots cannot help")
+      : map line slots
+  where
+    line s = "  - " <> renderUnfillableSlot s
+
+-- | One unfillable slot and what keeps its courses out of reach, at most six of them spelled out.
+renderUnfillableSlot :: UnfillableSlot -> Text
+renderUnfillableSlot s =
+  unSlot (usSlot s) <> ": "
+    <> (if null (usBlocked s) then "it lists fewer courses than it needs" else T.intercalate "; " (map course (take shown (usBlocked s))))
+    <> (if length (usBlocked s) > shown then "; and " <> tshow (length (usBlocked s) - shown) <> " more" else "")
+  where
+    shown = 6
+    course b = unCourse (bcCourse b) <> case (bcNeedsClearance b, bcWaitsOn b) of
+      ([], []) -> " is not plannable (no loaded snapshot gives it fixed units, or an unverified corequisite keeps it out)"
+      (keys@(_ : _), _) -> " needs a stated clearance: " <> T.intercalate ", " (map unKey keys)
+      ([], waits) -> " waits on " <> T.intercalate " and on " (map wait waits)
+    wait (waiver, courses) =
+      "a prerequisite none of whose courses can be taken (" <> T.intercalate ", " (map unCourse courses) <> ")"
+        <> maybe "" (\k -> ", which stating the clearance " <> unKey k <> " waives") waiver
 
 validationLine :: SessionResult -> Text
 validationLine result =
@@ -605,6 +795,9 @@ unSlot (SlotId t) = t
 
 unCrn :: Crn -> Text
 unCrn (Crn t) = t
+
+unKey :: ClearanceKey -> Text
+unKey (ClearanceKey t) = t
 
 tshow :: Show a => a -> Text
 tshow = T.pack . show

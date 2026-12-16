@@ -199,11 +199,13 @@ data Scenario = Scenario
   , scenGradePolicy           :: GradePolicy }
 
 data HeldCourse = HeldCourse { hcUnits :: Maybe CourseUnitRecord, hcProvenance :: Provenance }
-data SlotGrant  = SlotGrant { sgSlot :: SlotId, sgCount :: Int, sgUnits :: Maybe HalfUnits, sgProvenance :: Provenance }
+data SlotGrant  = SlotGrant { sgSlot :: SlotId, sgCount :: Int, sgUnits :: Maybe HalfUnits, sgProvenance :: Provenance
+                            , sgStatedBy :: Text }   -- the assumption's outside course, e.g. "WRIT 2"
 
 data TermCapSource = ExplicitTermCap HalfUnits Provenance | FromCapacityHeuristic Rules Capacity
 data TBAPolicy = RejectUnresolvedMeetings | IgnoreUnresolvedMeetingsAsRelaxation
-data OfferingProjection = ExactSchedulesOnly | ProjectBySeason (Map Season TermId)
+data OfferingProjection = ExactSchedulesOnly | ProjectBySeason (Map Season SeasonProjection)
+data SeasonProjection = ProjectFrom TermId | NothingOffered   -- no snapshot of the season: the term runs nothing
 data DoubleCountPolicy = DoubleCountPolicy
   { allowGeAndMajor :: Bool, labExemptSlotIds :: Set SlotId, extraMutexSets :: [Set SlotId] }
 data ElectiveReference = RefConcretePool (Set CourseId) Provenance | RefAnyNonSlotCourse
@@ -215,6 +217,8 @@ data GradePolicy = GradePolicy { countPassCredit :: Bool, countInProgress :: Boo
 ```
 
 - **Transfer credit.** UCSC (or other) credit the college has not confirmed is a scenario: held courses and slot grants, each with a `FromScenario` note. Run with and without it.
+- **Grants for another program's slots.** One assumptions file is written once and used for every program a student compares, so it can grant a slot the chosen requirements do not have. `Plan.Session`'s `GrantScopePolicy` decides: `RejectUnknownGrantSlots` fails the compile (`UnknownGrantSlot`), `SkipUnknownGrantSlots` leaves the grant out of the scenario and lists it in `sessionGrants`, with its slot and `sgStatedBy`, so its credit reaches no slot, no assumption list and no claim. Only grants are scoped: the same assumption's `equivalent_to` names courses and stays held.
+- **Horizon.** `Plan.Horizon.layoutHorizon` lays consecutive calendar quarters, summer included, over the snapshots that exist. A quarter is published when exactly one snapshot carries its own term code. `PublishedOnly` refuses any other quarter by name. `ProjectUnpublished` gives a quarter without a snapshot the course list of the latest snapshot of its season, which must be from an earlier year, and a season with no snapshot at all `NothingOffered`. The layout yields the horizon terms, the snapshots to load (one snapshot can be both a published quarter and a projection source) and the scenario's `OfferingProjection`.
 - **Unit cap.** `Capacity.estimateCapacity` is a heuristic from the student's own record. `FromCapacityHeuristic` resolves it from the exact `Rational` in `capWell`, not the rounded `capUnits :: Maybe Double`, and labels it "not a college limit". An explicit cap, such as a 13-unit planning preference, overrides it.
 - **Defaults** are the conservative ones: `RejectUnresolvedMeetings`, `ExactSchedulesOnly`, `RejectUnverifiedBareCoreq`, `FailOnUnknown`, only `OpenSection` (waitlist by opt-in).
 
@@ -269,6 +273,12 @@ data ModelKind = ExactModel | RelaxedModel BoundReference (NonEmpty Relaxation)
 ```
 
 A projected future term is both: the offering is an assumption (`FromHistoricalTerm`), and the missing timetable is a relaxation (`RelaxedSectionConflicts`).
+
+A model whose only departure from exact is its projected terms is therefore claimed as neither exact nor a bound. `boundClaim` gives it `UnderProjectedOfferings`, worded "optimal under projected offerings": the minimum for the scenario if the projected terms offer the course lists projected for them. Every such claim says that a projected term has no sections, seats or meeting times, that the result is not a verified schedule, and that a projection can be stricter or looser than what the college runs. A model that also ignores unresolved meetings stays an unverified relaxation.
+
+### Why nothing fits
+
+`ProvenInfeasible` says only that no plan fits the horizon. `sessionUnfillable` adds what the compiled problem shows without solving: a slot that needs more than its plannable and held courses supply, with each listed course that is not plannable and the uncleared prose-only clearance keys that keep it out. More quarters over the same loaded snapshots cannot fill such a slot; a snapshot that was not loaded may still offer its courses. `sessionCompletion` reduces an outcome to how soon the scenario completes: proven, bracketed by a plan and a proven lower bound, never within the horizon, or unknown.
 
 ### Results
 

@@ -3,7 +3,7 @@
 module Plan.Scenario
   ( Scenario (..)
   , TermCapSource (..), resolveTermCap
-  , TBAPolicy (..), OfferingProjection (..), DoubleCountPolicy (..)
+  , TBAPolicy (..), OfferingProjection (..), SeasonProjection (..), DoubleCountPolicy (..)
   , ElectiveReference (..), ElectivePolicy (..)
   , BareCoreqPolicy (..), ApplicabilityPolicy (..), GradePolicy (..)
   ) where
@@ -59,7 +59,14 @@ resolveTermCap (FromCapacityHeuristic cap) = case (Cap.capUnits cap, Cap.capWell
 data TBAPolicy = RejectUnresolvedMeetings | IgnoreUnresolvedMeetingsAsRelaxation
   deriving (Eq, Ord, Show)
 
-data OfferingProjection = ExactSchedulesOnly | ProjectBySeason (Map Season TermId)
+-- | A horizon term with no exact schedule is projected by its season; a season the map leaves out cannot be.
+data OfferingProjection = ExactSchedulesOnly | ProjectBySeason (Map Season SeasonProjection)
+  deriving (Eq, Show)
+
+-- | What an unpublished term of one season is taken to offer.
+data SeasonProjection
+  = ProjectFrom TermId   -- ^ the course list of this loaded historical snapshot
+  | NothingOffered       -- ^ no snapshot of the season exists, so the term runs nothing
   deriving (Eq, Show)
 
 data DoubleCountPolicy = DoubleCountPolicy

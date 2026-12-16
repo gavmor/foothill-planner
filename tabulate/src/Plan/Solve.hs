@@ -18,7 +18,7 @@ module Plan.Solve
   , modelSize
   , solveProblemWith
   , HorizonCheck (..), HorizonAnswer (..)
-  , checkHorizon, searchHorizons, solveIterativeWith, solveIterativeWithBudget
+  , checkHorizon, searchHorizons, horizonSlice, softLimit, solveIterativeWith, solveIterativeWithBudget
   , cbcBackend, cbcBackendWith, lpSolveIterativeBackend
   ) where
 
@@ -388,7 +388,8 @@ runSolverSafeEngineAt deadline engine p = do
   case limit of
     Just sec | sec <= 0 -> pure (Left "global wall-clock budget exhausted")
     _ -> do
-      let engine' = setEngineTimeLimit limit engine
+      -- The solver is asked to stop before the kill, so that it can still write out the plan it has.
+      let engine' = setEngineTimeLimit (softLimit <$> limit) engine
       r <- try (do
         s <- runSolverEngineHard limit engine' p
         _ <- evaluate (solStatus s)
@@ -398,6 +399,11 @@ runSolverSafeEngineAt deadline engine p = do
       pure $ case r of
         Left e -> Left (T.pack (show e))
         Right s -> Right s
+
+-- | The limit handed to the solver itself for a call that is killed after @hard@ seconds. A solver killed
+-- at its own limit returns nothing, an incumbent included; one that stops a little early can report it.
+softLimit :: Double -> Double
+softLimit hard = hard * 0.8
 
 runSolverSafeEngine :: SolverEngine -> MIP.Problem Scientific -> IO (Either Text (MIP.Solution Scientific))
 runSolverSafeEngine = runSolverSafeEngineAt Nothing
@@ -599,13 +605,19 @@ data SearchState = SearchState
   , ssCandidate :: Maybe PlanSolution
   , ssChecked :: M.Map Int HorizonCheck
   , ssUnknownReasons :: [Text]
+  , ssResume :: Maybe Int   -- ^ where the ascending pass continues if the probe of the longest horizon finds no plan
   }
 
 -- | Search prefix horizons. The invariant is that every horizon below 'ssLower' is proven infeasible;
 -- a feasible plan at completion @c@ is proven minimal only when @c - 1@ is below that bound or is itself
 -- checked infeasible. A feasible plan may finish earlier than the horizon it was found in.
+--
+-- Horizons are tried shortest first. The first one the solver cannot settle is where proofs get hard, and
+-- the horizons just above it are usually as hard, so the search then probes the longest horizon once: any
+-- plan found there bounds the answer from above, and the proven prefix bounds it from below. If the probe
+-- finds no plan, the ascending pass resumes where it left off.
 searchHorizons :: (Int -> IO HorizonCheck) -> Int -> IO HorizonAnswer
-searchHorizons check n = go 0 (SearchState 0 Nothing M.empty [])
+searchHorizons check n = go 0 (SearchState 0 Nothing M.empty [] Nothing)
   where
     go k st
       | k > n = finish st
@@ -637,7 +649,12 @@ searchHorizons check n = go 0 (SearchState 0 Nothing M.empty [])
           | solCompletionQuarter c - 1 == k ->
               pure (HorizonsCandidate c (ssLower st) (horizonUnknown (k + 1) reason))
           | k >= solCompletionQuarter c -> candidateStep c st
-        _ -> go (k + 1) st { ssUnknownReasons = reason : ssUnknownReasons st }
+        _ ->
+          let st' = st { ssUnknownReasons = reason : ssUnknownReasons st }
+          in case ssResume st' of
+               _ | k < n, not (n `M.member` ssChecked st') -> go n st' { ssResume = Just (k + 1) }
+               Just resume | k == n -> go resume st' { ssResume = Nothing }
+               _ -> go (k + 1) st'
 
     candidateStep plan st =
       let planK = solCompletionQuarter plan
@@ -728,13 +745,28 @@ checkHorizon deadline engine prob k = do
                   Right () -> pure (HorizonUnknown (Just plan) "solver stopped before proving feasibility")
       _ -> pure (HorizonUnknown Nothing ("solver returned " <> T.pack (show (solStatus sol))))
 
+-- | The seconds of the remaining budget one horizon check may use, for a search over horizons @0..n@. The
+-- longest horizon may use all of it. A shorter one may use half: a horizon the solver cannot settle then
+-- still leaves time to find a plan in a longer one, and the search answers \"by quarter k+1, no sooner than
+-- k\" where an unsliced budget would be spent on horizon k and answer nothing.
+horizonSlice :: Int -> Int -> Double -> Double
+horizonSlice n k remaining
+  | k >= n = remaining
+  | otherwise = remaining / 2
+
 -- | Two-pass driver over the iterative proof: establish the minimal completion quarter first, then and
 -- only then minimise attempted units at that quarter. The optional budget is a wall-clock cap for the
--- whole search, including every horizon check and tie-enumeration solve.
+-- whole search, including every horizon check and tie-enumeration solve; each horizon check gets its
+-- 'horizonSlice' of what is left.
 solveIterativeWithBudget :: Maybe Double -> SolverEngine -> Problem -> IO SolveResult
 solveIterativeWithBudget budget engine prob = do
   deadline <- deadlineFrom budget
-  answer <- searchHorizons (checkHorizon deadline engine prob) (length (probTerms prob))
+  let n = length (probTerms prob)
+      check k = do
+        remaining <- remainingSeconds deadline
+        sliceEnd <- deadlineFrom (horizonSlice n k <$> remaining)
+        checkHorizon sliceEnd engine prob k
+  answer <- searchHorizons check n
   outcome <- case answer of
     HorizonFailure err -> pure (SolverFailure err)
     HorizonsProven plan -> finishProven deadline engine prob plan

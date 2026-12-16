@@ -38,6 +38,8 @@ module Ingest.Audit
   , Row (..)
   , parseRows
   , reconcile
+  , DegreeUnits (..)
+  , degreeUnits
   , foothillDoc
   , anonymousDoc
   , splitFields
@@ -434,6 +436,25 @@ readDec :: String -> Maybe Rational
 readDec s = case readFloat s of
   [(r, "")] -> Just r
   _ -> Nothing
+
+-- | The degree's own printed unit figures, and the units the audit lists as still in progress.
+data DegreeUnits = DegreeUnits
+  { duRequired :: Rational
+  , duApplied :: Rational
+  , duInProgress :: Rational   -- ^ the In-progress block's units; 0 when the audit prints no such block
+  } deriving (Eq, Show)
+
+-- | The audit's first @Units required \/ Units applied@ line, which is the degree's: the same reading
+-- 'reconcile' checks the parse against. 'Nothing' for a text that prints no such line, as a web copy does.
+-- The audit does not say whether @Units applied@ counts in-progress classes, so that block's units are
+-- returned beside it rather than subtracted.
+degreeUnits :: String -> Maybe DegreeUnits
+degreeUnits text = case getAllTextSubmatches (text =~ line) :: [String] of
+  [_, required, _, applied, _] -> DegreeUnits <$> readDec required <*> readDec applied <*> pure inProgress
+  _ -> Nothing
+  where
+    line = "Units required: ([0-9]+(\\.[0-9]+)?)[[:space:]]+Units applied: ([0-9]+(\\.[0-9]+)?)" :: String
+    inProgress = maybe 0 fst (lookup "In-progress" (snd (parseRows text)))
 
 -- ---------------------------------------------------------------------------------------------
 -- PESC document
