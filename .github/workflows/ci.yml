@@ -48,6 +48,10 @@ jobs:
 
       - run: mise run doctor
 
+      # The planner tests run real solvers: lp_solve (the guard test fails without it) and CBC.
+      - name: Install lp_solve and CBC
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends lp-solve coinor-cbc
+
       - name: cabal test
         run: |
           set -o pipefail
