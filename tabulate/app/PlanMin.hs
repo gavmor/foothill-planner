@@ -26,6 +26,7 @@ import Plan.CLI
 import Plan.Facts
 import Plan.IR
 import Plan.Scenario
+import Plan.DegreeFigures (Basis (..), Figure (..))
 import Plan.Session
 import Plan.Solve (CbcConfig (..), HighsConfig (..), LpSolveConfig (..), SolverEngine (..), buildModel, modelSize)
 import qualified Programs as P
@@ -160,7 +161,7 @@ run opts = do
           sessionConfig = SessionConfig
             { scHorizon = horizon
             , scDegreeUnitFloor = floorAndScope
-            , scQualifyingEarnedUnits = qualifyingHalf
+            , scQualifyingEarnedUnits = Figure qualifyingHalf Stated
             , scTermCapSource = capSource
             , scClearedChecks = clearanceMap
             , scDoubleCount = DoubleCountPolicy True S.empty []

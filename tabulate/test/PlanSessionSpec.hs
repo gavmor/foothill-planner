@@ -18,6 +18,7 @@ import Plan.Compile (CompileError (..), compileProblem)
 import Plan.Facts
 import Plan.IR
 import Plan.Scenario
+import Plan.DegreeFigures (Basis (..), Figure (..))
 import Plan.Session
 import Plan.Solve (LpSolveConfig (..), SolverEngine (..), buildModel, defaultLpSolveConfig, modelSize)
 import Plan.Validate (validateSolution)
@@ -46,7 +47,7 @@ terrenceConfig :: Capacity -> ApplicabilityPolicy -> SessionConfig
 terrenceConfig capacity applicability = SessionConfig
   { scHorizon = [HorizonTerm (TermId "2027W") Winter True, HorizonTerm (TermId "2027S") Spring True]
   , scDegreeUnitFloor = Just (180, degree)
-  , scQualifyingEarnedUnits = 158
+  , scQualifyingEarnedUnits = Figure 158 Stated
   , scTermCapSource = FromCapacityHeuristic capacity
   , scClearedChecks = M.empty
   , scDoubleCount = DoubleCountPolicy True S.empty []
@@ -206,6 +207,16 @@ planSessionTests = testGroup "Plan.Session"
         Just (VerifiedRelaxation _) -> pure ()
         other -> assertFailure ("slack over a concrete pool should be a verified relaxation, got " ++ show other)
       assertBool "bound wording" (T.isInfixOf "claim: lower bound relative to the unrelaxed scenario under the same stated assumptions" summary)
+  , testCase "the earned figure's assumption line names where the figure came from" $ do
+      let line basis = do
+            scen <- either (assertFailure . show) pure
+              (buildScenario (synConfig True) { scQualifyingEarnedUnits = Figure 82 basis } synAdapted)
+            pure (renderProvenance (snd (scenQualifyingEarnedUnits scen)))
+      read' <- line AuditApplied
+      stated <- line Stated
+      assertBool (T.unpack read') ("41 earned units qualify toward the degree floor, read from the audit's degree line" `T.isInfixOf` read')
+      assertBool "a figure read off the audit is not called a stated one" (not ("request" `T.isInfixOf` read'))
+      assertBool (T.unpack stated) ("stated in the planning request" `T.isInfixOf` stated)
   , listedSlotUnitTests
   , grantScopeTests
   , projectedHorizonTests
@@ -276,7 +287,7 @@ synConfig :: Bool -> SessionConfig
 synConfig listed = SessionConfig
   { scHorizon = [HorizonTerm t1 Winter True]
   , scDegreeUnitFloor = Nothing
-  , scQualifyingEarnedUnits = 0
+  , scQualifyingEarnedUnits = Figure 0 Stated
   , scTermCapSource = ExplicitTermCap 40 synProv
   , scClearedChecks = M.empty
   , scDoubleCount = DoubleCountPolicy True S.empty []

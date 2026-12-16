@@ -43,6 +43,7 @@ import Plan.Adapt
   ( AdaptDiagnostic (..), Adapted (..), AdaptedAssumptions (..), SnapshotField (..), TranscriptRow (..)
   , gradeCounts, heldFromTranscript )
 import Plan.Compile (CompileError (..), compileProblem, unitRecordFor, verifyRelaxes)
+import Plan.DegreeFigures (Figure (..), basisNote)
 import Plan.Facts
 import Plan.IR
 import Plan.Scenario
@@ -60,7 +61,9 @@ data HorizonTerm = HorizonTerm
 data SessionConfig = SessionConfig
   { scHorizon :: [HorizonTerm]
   , scDegreeUnitFloor :: Maybe (HalfUnits, UnitScope)   -- ^ the floor, and whose units count toward it
-  , scQualifyingEarnedUnits :: HalfUnits                -- ^ earned units that already count toward the floor
+  , scQualifyingEarnedUnits :: Figure
+    -- ^ earned units that already count toward the floor, and whether the request stated them or the
+    -- audit's degree line printed them; the result's assumption list repeats which
   , scTermCapSource :: TermCapSource                    -- ^ the same source for every term in the horizon
   , scClearedChecks :: M.Map ClearanceKey Provenance    -- ^ clearance keys the user explicitly states
   , scDoubleCount :: DoubleCountPolicy
@@ -294,7 +297,7 @@ buildScenarioDetailed cfg adapted scope listed
       { scenHorizon = [(htTerm h, htSeason h) | h <- scHorizon cfg]
       , scenHeldCourses = scenarioHeld (scGradePolicy cfg) adapted
       , scenSlotGrants = gsApplied scope
-      , scenQualifyingEarnedUnits = (scQualifyingEarnedUnits cfg, qualifyingProvenance (scQualifyingEarnedUnits cfg))
+      , scenQualifyingEarnedUnits = (figUnits (scQualifyingEarnedUnits cfg), qualifyingProvenance (scQualifyingEarnedUnits cfg))
       , scenDegreeUnitFloor = scDegreeUnitFloor cfg
       , scenTermCaps = M.fromList resolvedCaps
       , scenClearedChecks = scClearedChecks cfg
@@ -329,9 +332,11 @@ scenarioHeld :: GradePolicy -> Adapted -> M.Map CourseId HeldCourse
 scenarioHeld policy adapted =
   M.union (heldFromTranscript policy (adTranscript adapted)) (aaHeld (adAssumptions adapted))
 
-qualifyingProvenance :: HalfUnits -> Provenance
-qualifyingProvenance n = FromScenario "qualifying-earned-units"
-  ("the planning request states " <> renderUnits n <> " earned units qualify toward the degree floor")
+-- | The assumption line for the earned figure. It names the figure's own basis: a figure read off the audit
+-- is not one the request stated.
+qualifyingProvenance :: Figure -> Provenance
+qualifyingProvenance earned = FromScenario "qualifying-earned-units"
+  (renderUnits (figUnits earned) <> " earned units qualify toward the degree floor, " <> basisNote (figBasis earned))
 
 -- | Assemble, compile, solve and validate in one go, with the full-horizon lp_solve driver.
 runSession :: SessionConfig -> Adapted -> IO SessionResult
