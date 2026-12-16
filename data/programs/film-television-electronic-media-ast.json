@@ -1,6 +1,9 @@
 {
   "program": "film-television-electronic-media-ast",
   "title": "Film, Television, and Electronic Media, AS-T",
+  "award": "AS-T",
+  "awards": [],
+  "readable": true,
   "declared_units": "Major 29",
   "fetched": "2026-12-08T19:33:42+00:00",
   "parsed_units": 29,

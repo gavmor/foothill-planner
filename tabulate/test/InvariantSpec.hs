@@ -33,7 +33,7 @@ import Test.Tasty.HUnit (Assertion, assertBool, testCase)
 import PlanReport (World (..), horizonTermsFor, loadWorld, programSlots, renderPlan, scenario)
 import Planner
 import Prereq (PrereqStatus (..), codesIn, prereqStatus)
-import Programs (ProgramRef (..), catalogPrograms, programsDir)
+import Programs (ProgramRef (..), Readable (..), catalogPrograms, programsDir, readablePrograms)
 import Report (Summary (..), summary)
 import Requirements (Prefs (..), Slot (..), loadSlots)
 import Schedule
@@ -119,10 +119,19 @@ fixtureDirs = unsafePerformIO $ do
       map path <$> filterM (\n -> doesFileExist (path n ++ "/fixture.json")) names
 {-# NOINLINE fixtureDirs #-}
 
--- | Every programme the data directory records, by slug.
+-- | Every programme the data directory has requirements for. The catalog lists more than this --
+-- a programme whose page the parser cannot yet read is listed with a reason and no requirements --
+-- and those are checked by 'flaggedTests' instead, because there is nothing to plan from.
 catalogSlugs :: [String]
-catalogSlugs = unsafePerformIO (map prSlug <$> catalogPrograms testData)
+catalogSlugs = unsafePerformIO (map prSlug <$> readablePrograms testData)
 {-# NOINLINE catalogSlugs #-}
+
+-- | Every programme the catalog lists that this repository cannot yet read, and why.
+flagged :: [(String, String)]
+flagged = unsafePerformIO $ do
+  ps <- catalogPrograms testData
+  pure [(prSlug p, r) | p <- ps, Unreadable r <- [prState p]]
+{-# NOINLINE flagged #-}
 
 manifestOf :: FilePath -> Manifest
 manifestOf d = unsafePerformIO (decodeFile (d ++ "/fixture.json"))
@@ -477,6 +486,10 @@ invariantTests = testGroup "program-agnostic invariants"
       problems $
         ["no fixture directory under " ++ studentsDir ++ " holds a fixture.json" | null fixtureDirs]
           ++ ["no programme files under " ++ programsDir testData | null catalogSlugs]
+  , testCase "a programme the parser cannot read is listed with a reason, never silently dropped" $
+      problems
+        [ slug ++ " is flagged unreadable but records no reason"
+        | (slug, reason) <- flagged, null (words reason) ]
   , testGroup "every programme file" (map programFileTests catalogSlugs)
   , testGroup "every student, planned" [caseTests d s | (d, s) <- casePairs]
   , testCase "every fixture's own programme is one the data directory records" $
