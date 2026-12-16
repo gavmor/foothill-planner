@@ -12,86 +12,77 @@ import Plan.Solve
 fake :: Int -> PlanSolution
 fake c = PlanSolution c 0 0 Nothing [] M.empty
 
-runSearch :: Int -> [HorizonCheck] -> IO HorizonAnswer
-runSearch n xs = searchHorizons (\k -> pure (xs !! k)) n
+-- | What the search asked: a cheap probe of a prefix, or the one solve of the whole horizon and the lower
+-- bound on the completion quarter it was given.
+data Asked = Probe Int | Whole Int
+  deriving (Eq, Show)
 
--- | The same search, with the horizons it asked about in the order it asked.
-tracedSearch :: Int -> [HorizonCheck] -> IO (HorizonAnswer, [Int])
-tracedSearch n xs = do
+-- | Search horizons @0..n@ over scripted answers: @probes !! k@ is what the probe of prefix @k@ says, and
+-- @whole@ what the solve of the whole horizon says, whatever bound it is given.
+search :: Int -> [HorizonCheck] -> HorizonCheck -> IO (HorizonAnswer, [Asked])
+search n probes whole = do
   asked <- newIORef []
-  answer <- searchHorizons (\k -> modifyIORef asked (k :) >> pure (xs !! k)) n
+  answer <- searchHorizon
+    (\k -> modifyIORef asked (Probe k :) >> pure (probes !! k))
+    (\lower -> modifyIORef asked (Whole lower :) >> pure whole)
+    n
   order <- readIORef asked
   pure (answer, reverse order)
 
+hard :: HorizonCheck
+hard = HorizonUnknown Nothing "time"
+
+unasked :: HorizonCheck
+unasked = HorizonCheckFailure "the whole horizon was solved though a probe had settled the answer"
+
 planHorizonTests :: TestTree
-planHorizonTests = testGroup "iterative horizon proof semantics"
-  [ testCase "K=0 feasible proves completion 0" $ do
-      r <- runSearch 0 [HorizonFeasible (fake 0)]
+planHorizonTests = testGroup "horizon search semantics"
+  [ testCase "a plan in the first prefix a probe cannot rule out is proven, and nothing else is solved" $ do
+      (r, asked) <- search 4 [HorizonInfeasible, HorizonInfeasible, HorizonOptimal (fake 2)] unasked
+      r @?= HorizonsProven (fake 2)
+      asked @?= [Probe 0, Probe 1, Probe 2]
+  , testCase "an empty requirement set is proven at quarter 0" $ do
+      (r, _) <- search 3 [HorizonOptimal (fake 0)] unasked
       r @?= HorizonsProven (fake 0)
-  , testCase "K=0 infeasible and K=1 feasible proves 1" $ do
-      r <- runSearch 1 [HorizonInfeasible, HorizonFeasible (fake 1)]
-      r @?= HorizonsProven (fake 1)
-  , testCase "empty gap term is valid: K=2 infeasible and K=3 feasible proves 3" $ do
-      r <- runSearch 3 [HorizonInfeasible, HorizonInfeasible, HorizonInfeasible, HorizonFeasible (fake 3)]
-      r @?= HorizonsProven (fake 3)
-  , testCase "an unknown shorter horizon is resolved by a later infeasible horizon" $ do
-      r <- runSearch 3 [HorizonInfeasible, HorizonUnknown Nothing "time", HorizonInfeasible, HorizonFeasible (fake 3)]
-      case r of
-        HorizonsProven p -> assertEqual "completion" 3 (solCompletionQuarter p)
-        other -> assertFailure ("expected a proof, got " ++ show other)
-  , testCase "unknown at K=2 leaves a feasible K=3 unproven" $ do
-      r <- runSearch 3 [HorizonInfeasible, HorizonInfeasible, HorizonUnknown Nothing "time", HorizonFeasible (fake 3)]
-      case r of
-        HorizonsProven _ -> assertFailure "claimed a proof despite the unknown shorter horizon"
-        HorizonsCandidate p lower _ -> do
-          assertEqual "completion" 3 (solCompletionQuarter p)
-          assertEqual "lower bound" 2 lower
-        other -> assertFailure ("expected a candidate, got " ++ show other)
-  , testCase "incumbent found at K=3 finishing at 2 is proven when K=1 is infeasible" $ do
-      r <- runSearch 3 [HorizonInfeasible, HorizonInfeasible, HorizonUnknown Nothing "time", HorizonFeasible (fake 2)]
-      case r of
-        HorizonsProven p -> assertEqual "completion" 2 (solCompletionQuarter p)
-        other -> assertFailure ("expected a proof, got " ++ show other)
-  , testCase "incumbent found at K=2 with K=1 unknown is not proven" $ do
-      r <- runSearch 2 [HorizonInfeasible, HorizonUnknown Nothing "time", HorizonFeasible (fake 2)]
-      case r of
-        HorizonsProven _ -> assertFailure "claimed a proof despite the unknown K=1"
-        HorizonsCandidate p lower _ -> do
-          assertEqual "completion" 2 (solCompletionQuarter p)
-          assertEqual "lower bound" 1 lower
-        other -> assertFailure ("expected a candidate, got " ++ show other)
-  , testCase "all horizons infeasible" $ do
-      r <- runSearch 2 [HorizonInfeasible, HorizonInfeasible, HorizonInfeasible]
-      r @?= HorizonsInfeasible
-  , testCase "an unknown horizon is resolved by a later infeasible horizon" $ do
-      r <- runSearch 2 [HorizonUnknown Nothing "time", HorizonInfeasible, HorizonInfeasible]
-      r @?= HorizonsInfeasible
-  , testCase "no plan and an unknown horizon is unknown" $ do
-      r <- runSearch 1 [HorizonInfeasible, HorizonUnknown Nothing "time"]
-      r @?= HorizonsUnknown "time"
-  , testCase "the first unsettled horizon sends the search to the longest one for an upper bound" $ do
-      -- Horizons 2, 3 and 4 are all too hard to settle; only the longest yields a plan. Asking them in
-      -- order would spend the budget on 2, 3 and 4 and answer nothing.
-      let hard = HorizonUnknown Nothing "time"
-      (r, order) <- tracedSearch 5 [HorizonInfeasible, HorizonInfeasible, hard, hard, hard, HorizonFeasible (fake 4)]
-      order @?= [0, 1, 2, 5, 3]
+  , testCase "the first prefix a probe cannot settle ends the probing: the whole horizon is solved once, bounded below by it" $ do
+      -- Prefixes 2 and 3 are both too hard for a probe. Probing 3 as well would spend the budget twice on
+      -- models the solve of the whole horizon covers.
+      (r, asked) <- search 5 [HorizonInfeasible, HorizonInfeasible, hard, hard, hard] (HorizonOptimal (fake 4))
+      asked @?= [Probe 0, Probe 1, Probe 2, Whole 2]
+      r @?= HorizonsProven (fake 4)
+  , testCase "a plan the solver stopped on, above the bound, is a candidate with that bound" $ do
+      (r, _) <- search 5 [HorizonInfeasible, HorizonInfeasible, hard] (HorizonUnknown (Just (fake 4)) "time")
       case r of
         HorizonsCandidate p lower _ -> do
           assertEqual "a plan by quarter" 4 (solCompletionQuarter p)
           assertEqual "none sooner than" 2 lower
         other -> assertFailure ("expected a bracketed candidate, got " ++ show other)
-  , testCase "a probe that finds no plan sends the search back to where it left off" $ do
-      let hard = HorizonUnknown Nothing "time"
-      (r, order) <- tracedSearch 4 [HorizonInfeasible, hard, HorizonInfeasible, HorizonFeasible (fake 3), hard]
-      order @?= [0, 1, 4, 2, 3]
-      r @?= HorizonsProven (fake 3)
-  , testCase "an infeasible probe settles every shorter horizon at once" $ do
-      (r, order) <- tracedSearch 4 [HorizonInfeasible, HorizonUnknown Nothing "time", HorizonInfeasible, HorizonInfeasible, HorizonInfeasible]
-      order @?= [0, 1, 4]
+  , testCase "a plan that meets the bound is proven even though the solver stopped before saying so" $ do
+      (r, _) <- search 5 [HorizonInfeasible, HorizonInfeasible, hard] (HorizonUnknown (Just (fake 2)) "time")
+      r @?= HorizonsProven (fake 2)
+  , testCase "a probe that stops holding a plan at its own prefix has proven it" $ do
+      (r, asked) <- search 5 [HorizonInfeasible, HorizonUnknown (Just (fake 1)) "time"] unasked
+      r @?= HorizonsProven (fake 1)
+      asked @?= [Probe 0, Probe 1]
+  , testCase "every prefix ruled out leaves the whole horizon, bounded below by its own length" $ do
+      (r, asked) <- search 2 [HorizonInfeasible, HorizonInfeasible] (HorizonOptimal (fake 2))
+      asked @?= [Probe 0, Probe 1, Whole 2]
+      r @?= HorizonsProven (fake 2)
+  , testCase "no plan in the whole horizon is infeasible" $ do
+      (r, _) <- search 2 [HorizonInfeasible, HorizonInfeasible] HorizonInfeasible
       r @?= HorizonsInfeasible
-  , testCase "a feasible plan below a proven lower bound is a failure" $ do
-      r <- runSearch 2 [HorizonInfeasible, HorizonInfeasible, HorizonFeasible (fake 1)]
+      (r', _) <- search 4 [HorizonInfeasible, hard] HorizonInfeasible
+      r' @?= HorizonsInfeasible
+  , testCase "a solve that stops with no plan claims nothing" $ do
+      (r, _) <- search 3 [HorizonInfeasible, hard] (HorizonUnknown Nothing "whole: time")
+      r @?= HorizonsUnknown "whole: time"
+  , testCase "a plan below a proven lower bound is a failure, not an answer" $ do
+      (r, _) <- search 4 [HorizonInfeasible, HorizonInfeasible, hard] (HorizonOptimal (fake 1))
       case r of
         HorizonFailure _ -> pure ()
         other -> assertFailure ("expected a failure, got " ++ show other)
+  , testCase "a failed check ends the search" $ do
+      (r, asked) <- search 3 [HorizonInfeasible, HorizonCheckFailure "invalid plan"] unasked
+      r @?= HorizonFailure "invalid plan"
+      asked @?= [Probe 0, Probe 1]
   ]

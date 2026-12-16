@@ -12,13 +12,15 @@ module Plan.Solve
   , lpSolveBackend
   , lpSolveBackendWith
   , CbcConfig (..), defaultCbcConfig
+  , HighsConfig (..), defaultHighsConfig
   , SolverEngine (..)
   , Model (..)
   , buildModel, buildModelOn
   , modelSize
   , solveProblemWith
   , HorizonCheck (..), HorizonAnswer (..)
-  , checkHorizon, searchHorizons, horizonSlice, softLimit, solveIterativeWith, solveIterativeWithBudget
+  , checkHorizon, checkHorizonFrom, searchHorizon, probeSlice, softLimit
+  , solveIterativeWith, solveIterativeWithBudget
   , cbcBackend, cbcBackendWith, lpSolveIterativeBackend
   ) where
 
@@ -40,6 +42,7 @@ import Numeric.Optimization.MIP.Solver.CBC (CBC (..), cbc)
 import Numeric.Optimization.MIP.Solver.LPSolve (LPSolve (..), lpSolve)
 
 import Plan.Facts
+import Plan.Highs (runHighs)
 import Plan.IR
 import Plan.Validate (validateSolution)
 
@@ -72,9 +75,20 @@ data CbcConfig = CbcConfig
 defaultCbcConfig :: CbcConfig
 defaultCbcConfig = CbcConfig "cbc" Nothing []
 
+-- | How to invoke @highs@. Its @--time_limit@ counts wall-clock seconds.
+data HighsConfig = HighsConfig
+  { highsSolverCommand :: FilePath
+  , highsTimeLimitSeconds :: Maybe Double
+  , highsSolverArgs :: [String]
+  } deriving (Eq, Show)
+
+defaultHighsConfig :: HighsConfig
+defaultHighsConfig = HighsConfig "highs" Nothing []
+
 data SolverEngine
   = EngineLpSolve LpSolveConfig
   | EngineCbc CbcConfig
+  | EngineHighs HighsConfig
   deriving (Eq, Show)
 
 -- | The external command used to enforce a hard wall-clock limit. GNU coreutils' @timeout@ kills the
@@ -85,10 +99,12 @@ hardTimeoutCommand = "timeout"
 engineTimeLimit :: SolverEngine -> Maybe Double
 engineTimeLimit (EngineLpSolve cfg) = lpTimeLimitSeconds cfg
 engineTimeLimit (EngineCbc cfg) = cbcTimeLimitSeconds cfg
+engineTimeLimit (EngineHighs cfg) = highsTimeLimitSeconds cfg
 
 setEngineTimeLimit :: Maybe Double -> SolverEngine -> SolverEngine
 setEngineTimeLimit limit (EngineLpSolve cfg) = EngineLpSolve cfg {lpTimeLimitSeconds = limit}
 setEngineTimeLimit limit (EngineCbc cfg) = EngineCbc cfg {cbcTimeLimitSeconds = limit}
+setEngineTimeLimit limit (EngineHighs cfg) = EngineHighs cfg {highsTimeLimitSeconds = limit}
 
 minLimit :: Maybe Double -> Maybe Double -> Maybe Double
 minLimit Nothing y = y
@@ -367,14 +383,27 @@ runSolverEngineHard hard (EngineLpSolve cfg) p =
           }
   in solve solver (MIP.def {solveTimeLimit = lpTimeLimitSeconds cfg}) p
 runSolverEngineHard hard (EngineCbc cfg) p =
-  let base = cbc {cbcPath = cbcSolverCommand cfg, cbcArgs = cbcSolverArgs cfg}
+  let base = cbc {cbcPath = cbcSolverCommand cfg, cbcArgs = cbcSolverArgs cfg ++ cbcWallClock}
       solver = case hard of
         Nothing -> base
         Just sec -> base
           { cbcPath = hardTimeoutCommand
-          , cbcArgs = [showSeconds sec, cbcSolverCommand cfg] ++ cbcSolverArgs cfg
+          , cbcArgs = [showSeconds sec, cbcSolverCommand cfg] ++ cbcArgs base
           }
   in solve solver (MIP.def {solveTimeLimit = cbcTimeLimitSeconds cfg}) p
+runSolverEngineHard hard (EngineHighs cfg) p =
+  let (command, wrapper) = case hard of
+        Nothing -> (highsSolverCommand cfg, [])
+        Just sec -> (hardTimeoutCommand, [showSeconds sec, highsSolverCommand cfg])
+  in runHighs command (wrapper ++ highsSolverArgs cfg) (highsTimeLimitSeconds cfg) p
+
+-- | CBC counts CPU seconds against its @sec@ limit unless told otherwise, and the kill that backs the
+-- limit counts wall-clock seconds. On a machine that gives the solver a fraction of a CPU the kill then
+-- always comes first, and a killed solver reports nothing, the plan it held included. These arguments
+-- make the limit wall-clock; @-import@ is needed because MIP puts the model file straight after them, and
+-- CBC reads a bare file name only as its first argument.
+cbcWallClock :: [String]
+cbcWallClock = ["-timeMode", "elapsed", "-import"]
 
 -- | Run one solver call under the remaining global wall-clock budget and under the engine's per-solve
 -- limit, whichever is smaller. A finite limit is enforced by an external @timeout@ wrapper, so a solver
@@ -444,6 +473,15 @@ unitsOfSolution prob model sol =
 
 pass1Problem :: Model -> MIP.Problem Scientific
 pass1Problem = modelProblem
+
+-- | Pass 1 with the completion quarter bounded below, for a horizon whose prefixes shorter than @lower@
+-- are already proven infeasible. The bound removes no plan, and it lets the solver stop at the first plan
+-- that meets it rather than go on to prove that none finishes sooner.
+pass1ProblemFrom :: Int -> Model -> MIP.Problem Scientific
+pass1ProblemFrom lower model =
+  let p = modelProblem model
+      raise (kind, (_, upper)) = (kind, (MIP.Finite (fromIntegral lower), upper))
+  in p {MIP.varDomains = M.adjust raise (modelT model) (MIP.varDomains p)}
 
 pass2Problem :: Problem -> Model -> Int -> MIP.Problem Scientific
 pass2Problem prob model tstar =
@@ -582,13 +620,13 @@ enumerateTies deadline engine prob model tstar ustar first = go (0 :: Int) [noGo
               _ -> pure (Right (reverse acc))
 
 
--- Iterative horizon -----------------------------------------------------------------------------------
+-- Horizon search --------------------------------------------------------------------------------------
 
--- | What one prefix horizon proved. An unknown answer may still carry a feasible incumbent.
+-- | What one solve said of its model. A plan it carries is one the validator accepts.
 data HorizonCheck
   = HorizonInfeasible
-  | HorizonFeasible PlanSolution
-  | HorizonUnknown (Maybe PlanSolution) Text
+  | HorizonOptimal PlanSolution               -- ^ the solver proved that no plan in the model finishes sooner
+  | HorizonUnknown (Maybe PlanSolution) Text  -- ^ the solver stopped without a proof; it may still hold a plan
   | HorizonCheckFailure Text
   deriving (Eq, Show)
 
@@ -600,173 +638,89 @@ data HorizonAnswer
   | HorizonFailure Text
   deriving (Eq, Show)
 
-data SearchState = SearchState
-  { ssLower :: Int
-  , ssCandidate :: Maybe PlanSolution
-  , ssChecked :: M.Map Int HorizonCheck
-  , ssUnknownReasons :: [Text]
-  , ssResume :: Maybe Int   -- ^ where the ascending pass continues if the probe of the longest horizon finds no plan
-  }
-
--- | Search prefix horizons. The invariant is that every horizon below 'ssLower' is proven infeasible;
--- a feasible plan at completion @c@ is proven minimal only when @c - 1@ is below that bound or is itself
--- checked infeasible. A feasible plan may finish earlier than the horizon it was found in.
+-- | Find the soonest completion over the horizons @0..n@ with one solve of the whole horizon.
 --
--- Horizons are tried shortest first. The first one the solver cannot settle is where proofs get hard, and
--- the horizons just above it are usually as hard, so the search then probes the longest horizon once: any
--- plan found there bounds the answer from above, and the proven prefix bounds it from below. If the probe
--- finds no plan, the ascending pass resumes where it left off.
-searchHorizons :: (Int -> IO HorizonCheck) -> Int -> IO HorizonAnswer
-searchHorizons check n = go 0 (SearchState 0 Nothing M.empty [] Nothing)
+-- The solve is told what is already known. @probe k@ asks whether any plan fits the first @k@ terms and
+-- is meant to be cheap: prefixes are probed shortest first, and the first one a probe cannot settle ends
+-- the probing. Every shorter prefix is by then proven infeasible, so @whole k@ solves the whole horizon
+-- with the completion quarter bounded below by @k@. That one model yields the plan and, when the solver
+-- finishes, its proof; a plan that meets the bound is proven the moment it is found.
+searchHorizon :: (Int -> IO HorizonCheck) -> (Int -> IO HorizonCheck) -> Int -> IO HorizonAnswer
+searchHorizon probe whole n = ascend 0
   where
-    go k st
-      | k > n = finish st
-      | k < ssLower st = go (ssLower st) st
-      | otherwise = case M.lookup k (ssChecked st) of
-          Just hc -> step k hc st
-          Nothing -> do
-            hc <- check k
-            let st' = st { ssChecked = M.insert k hc (ssChecked st) }
-            step k hc st'
+    ascend k
+      | k >= n = settle k <$> whole k
+      | otherwise = do
+          hc <- probe k
+          case hc of
+            HorizonInfeasible -> ascend (k + 1)
+            HorizonUnknown Nothing _ -> settle k <$> whole k
+            _ -> pure (settle k hc)
 
-    step _ (HorizonCheckFailure err) _ = pure (HorizonFailure err)
-    step k HorizonInfeasible st = case ssCandidate st of
-      Just c | solCompletionQuarter c <= k ->
-        pure (HorizonFailure "an infeasible horizon contradicts a feasible incumbent")
-      _ ->
-        let st' = st { ssLower = max (ssLower st) (k + 1) }
-        in case ssCandidate st' of
-             Just c
-               | solCompletionQuarter c == ssLower st' -> pure (HorizonsProven c)
-               | solCompletionQuarter c < ssLower st' ->
-                   pure (HorizonFailure "a feasible plan contradicts a proven infeasible horizon")
-             _ -> go (k + 1) st'
-    step _ (HorizonFeasible plan) st = candidateStep plan st
-    step k (HorizonUnknown mplan reason) st = case mplan of
-      Just plan -> candidateStep plan st { ssUnknownReasons = reason : ssUnknownReasons st }
-      Nothing -> case ssCandidate st of
-        Just c
-          | solCompletionQuarter c - 1 == k ->
-              pure (HorizonsCandidate c (ssLower st) (horizonUnknown (k + 1) reason))
-          | k >= solCompletionQuarter c -> candidateStep c st
-        _ ->
-          let st' = st { ssUnknownReasons = reason : ssUnknownReasons st }
-          in case ssResume st' of
-               _ | k < n, not (n `M.member` ssChecked st') -> go n st' { ssResume = Just (k + 1) }
-               Just resume | k == n -> go resume st' { ssResume = Nothing }
-               _ -> go (k + 1) st'
+    -- What a solve says once every horizon below @lower@ is proven infeasible.
+    settle lower hc = case hc of
+      HorizonCheckFailure err -> HorizonFailure err
+      HorizonInfeasible -> HorizonsInfeasible
+      HorizonOptimal plan -> held lower plan Nothing
+      HorizonUnknown (Just plan) reason -> held lower plan (Just reason)
+      HorizonUnknown Nothing reason -> HorizonsUnknown reason
 
-    candidateStep plan st =
-      let planK = solCompletionQuarter plan
-          c = case ssCandidate st of
-                Nothing -> planK
-                Just old -> min planK (solCompletionQuarter old)
-          cand = case ssCandidate st of
-                   Nothing -> plan
-                   Just old | solCompletionQuarter old <= planK -> old
-                            | otherwise -> plan
-          st' = st { ssCandidate = Just cand }
-      in if c == 0 || c == ssLower st'
-           then pure (HorizonsProven cand)
-           else if c < ssLower st'
-             then pure (HorizonFailure "a feasible plan contradicts a proven infeasible horizon")
-             else case M.lookup (c - 1) (ssChecked st') of
-             Just HorizonInfeasible -> pure (HorizonsProven cand)
-             Just (HorizonFeasible p)
-               | solCompletionQuarter p >= c ->
-                   pure (HorizonFailure "a checked sub-horizon plan does not improve the candidate")
-               | otherwise -> candidateStep p st'
-             Just (HorizonUnknown (Just p) _)
-               | solCompletionQuarter p >= c ->
-                   pure (HorizonFailure "a checked sub-horizon incumbent does not improve the candidate")
-               | otherwise -> candidateStep p st'
-             Just (HorizonUnknown Nothing reason) ->
-               pure (HorizonsCandidate cand (ssLower st') (horizonUnknown (c - 1) reason))
-             Just (HorizonCheckFailure err) -> pure (HorizonFailure err)
-             Nothing -> go (c - 1) st'
+    held lower plan stopped
+      | c < lower = HorizonFailure "a feasible plan contradicts a proven infeasible horizon"
+      | c == lower = HorizonsProven plan
+      | otherwise = maybe (HorizonsProven plan) (HorizonsCandidate plan lower) stopped
+      where c = solCompletionQuarter plan
 
-    finish st = case ssCandidate st of
-      Just c
-        | solCompletionQuarter c == 0 || solCompletionQuarter c == ssLower st ->
-            pure (HorizonsProven c)
-        | solCompletionQuarter c < ssLower st ->
-            pure (HorizonFailure "a feasible plan contradicts a proven infeasible horizon")
-        | otherwise -> case M.lookup (solCompletionQuarter c - 1) (ssChecked st) of
-            Just HorizonInfeasible -> pure (HorizonsProven c)
-            Just (HorizonFeasible p)
-              | solCompletionQuarter p >= solCompletionQuarter c ->
-                  pure (HorizonFailure "a checked sub-horizon plan does not improve the candidate")
-              | otherwise -> candidateStep p st
-            Just (HorizonUnknown (Just p) _)
-              | solCompletionQuarter p >= solCompletionQuarter c ->
-                  pure (HorizonFailure "a checked sub-horizon incumbent does not improve the candidate")
-              | otherwise -> candidateStep p st
-            Just (HorizonUnknown Nothing reason) ->
-              pure (HorizonsCandidate c (ssLower st) (horizonUnknown (solCompletionQuarter c - 1) reason))
-            Just (HorizonCheckFailure err) -> pure (HorizonFailure err)
-            Nothing -> go (solCompletionQuarter c - 1) st
-      Nothing
-        | ssLower st > n -> pure HorizonsInfeasible
-        | (reason : _) <- ssUnknownReasons st -> pure (HorizonsUnknown reason)
-        | otherwise -> pure HorizonsInfeasible
-
-    horizonUnknown k reason = "horizon " <> T.pack (show k) <> " unknown: " <> reason
-
--- | Check whether any plan finishes within the first @k@ terms. The model is built for the prefix only;
--- reconstruction still uses the full 'Problem', so the returned plan has the full term list.
+-- | Ask whether any plan finishes within the first @k@ terms.
 checkHorizon :: Maybe UTCTime -> SolverEngine -> Problem -> Int -> IO HorizonCheck
-checkHorizon deadline engine prob k = do
+checkHorizon = checkHorizonFrom 0
+
+-- | Solve the first @k@ terms with the completion quarter bounded below by @lower@, which the caller has
+-- proven. The model is built for the prefix only; reconstruction still uses the full 'Problem', so the
+-- returned plan has the full term list.
+checkHorizonFrom :: Int -> Maybe UTCTime -> SolverEngine -> Problem -> Int -> IO HorizonCheck
+checkHorizonFrom lower deadline engine prob k = do
   let model = buildModelOn (take k (probTerms prob)) prob
-      classify sol = case reconstructSolution prob model sol of
-        Left err -> pure (HorizonCheckFailure err)
-        Right plan
-          | solCompletionQuarter plan > k ->
-              pure (HorizonCheckFailure "a plan claims a completion beyond its horizon")
-          | otherwise -> case checkPlan prob plan of
-              Left err -> pure (HorizonCheckFailure err)
-              Right () -> pure (HorizonFeasible plan)
-  r <- runSolverSafeEngineAt deadline engine (pass1Problem model)
-  case r of
-    Left err -> pure (HorizonUnknown Nothing ("solver failed: " <> err))
+      planOf sol = do
+        plan <- reconstructSolution prob model sol
+        if solCompletionQuarter plan > k
+          then Left "a plan claims a completion beyond its horizon"
+          else plan <$ checkPlan prob plan
+  r <- runSolverSafeEngineAt deadline engine (pass1ProblemFrom lower model)
+  pure $ case r of
+    Left err -> HorizonUnknown Nothing ("solver failed: " <> err)
     Right sol -> case solStatus sol of
-      StatusInfeasible -> pure HorizonInfeasible
-      StatusOptimal -> classify sol
-      StatusFeasible -> classify sol
+      StatusInfeasible -> HorizonInfeasible
+      StatusOptimal -> either HorizonCheckFailure HorizonOptimal (planOf sol)
+      StatusFeasible -> case planOf sol of
+        Left err -> HorizonCheckFailure err
+        Right plan -> HorizonUnknown (Just plan) "solver returned a plan without proving it minimal"
       StatusUnknown
-        | not (hasIncumbent sol) ->
-            pure (HorizonUnknown Nothing "solver returned unknown with no incumbent")
-        | otherwise -> case reconstructSolution prob model sol of
-            Left _ -> pure (HorizonUnknown Nothing "solver returned an incumbent that cannot be reconstructed")
-            Right plan
-              | solCompletionQuarter plan > k ->
-                  pure (HorizonUnknown Nothing "an incumbent claims a completion beyond its horizon")
-              | otherwise -> case checkPlan prob plan of
-                  Left _ -> pure (HorizonUnknown Nothing "solver returned an incumbent the validator rejects")
-                  Right () -> pure (HorizonUnknown (Just plan) "solver stopped before proving feasibility")
-      _ -> pure (HorizonUnknown Nothing ("solver returned " <> T.pack (show (solStatus sol))))
+        | not (hasIncumbent sol) -> HorizonUnknown Nothing "solver returned unknown with no incumbent"
+        | otherwise -> case planOf sol of
+            Left _ -> HorizonUnknown Nothing "solver stopped with an incumbent that is not a valid plan"
+            Right plan -> HorizonUnknown (Just plan) "solver stopped before proving a minimum"
+      other -> HorizonUnknown Nothing ("solver returned " <> T.pack (show other))
 
--- | The seconds of the remaining budget one horizon check may use, for a search over horizons @0..n@. The
--- longest horizon may use all of it. A shorter one may use half: a horizon the solver cannot settle then
--- still leaves time to find a plan in a longer one, and the search answers \"by quarter k+1, no sooner than
--- k\" where an unsliced budget would be spent on horizon k and answer nothing.
-horizonSlice :: Int -> Int -> Double -> Double
-horizonSlice n k remaining
-  | k >= n = remaining
-  | otherwise = remaining / 2
+-- | The seconds one prefix probe may use, of a search with this budget. A probe is for the proofs that
+-- cost next to nothing; a prefix that needs more is left to the one solve of the whole horizon.
+probeSlice :: Double -> Double
+probeSlice budget = budget / 50
 
--- | Two-pass driver over the iterative proof: establish the minimal completion quarter first, then and
--- only then minimise attempted units at that quarter. The optional budget is a wall-clock cap for the
--- whole search, including every horizon check and tie-enumeration solve; each horizon check gets its
--- 'horizonSlice' of what is left.
+-- | Two-pass driver: establish the minimal completion quarter first ('searchHorizon'), then and only
+-- then minimise attempted units at that quarter. The optional budget is a wall-clock cap for the whole
+-- search, including every probe and tie-enumeration solve. With a budget each probe gets its
+-- 'probeSlice' and the solve of the whole horizon gets what is left; without one a probe runs until it
+-- settles its prefix.
 solveIterativeWithBudget :: Maybe Double -> SolverEngine -> Problem -> IO SolveResult
 solveIterativeWithBudget budget engine prob = do
   deadline <- deadlineFrom budget
   let n = length (probTerms prob)
-      check k = do
-        remaining <- remainingSeconds deadline
-        sliceEnd <- deadlineFrom (horizonSlice n k <$> remaining)
-        checkHorizon sliceEnd engine prob k
-  answer <- searchHorizons check n
+      probe k = do
+        sliceEnd <- deadlineFrom (probeSlice <$> budget)
+        checkHorizon (min <$> sliceEnd <*> deadline) engine prob k
+      whole lower = checkHorizonFrom lower deadline engine prob n
+  answer <- searchHorizon probe whole n
   outcome <- case answer of
     HorizonFailure err -> pure (SolverFailure err)
     HorizonsProven plan -> finishProven deadline engine prob plan
