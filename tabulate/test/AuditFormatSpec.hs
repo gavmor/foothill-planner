@@ -12,9 +12,9 @@ import Data.List (nub, sort)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertEqual, assertFailure, testCase, (@?=))
 
-import Ingest.Audit (DegreeUnits (..), Row (..), SlotRule, degreeUnits, foothillDoc, loadSlotRules, parseRows, reconcile, requirementSlots, slotRulesPath, unmatchedRules)
+import Ingest.Audit (AuditReading (..), Printed (..), Row (..), SlotRule, foothillDoc, header, loadSlotRules, parseRows, readAudit, reconcile, requirementSlots, slotRulesPath, unmatchedRules)
 import Ingest.Pesc (PescDoc (..), PescSession (..))
-import Requirements (Slot (..))
+import Requirements (DegreeUnits (..), Slot (..))
 import TestPaths (testData)
 
 fixture :: FilePath -> IO String
@@ -70,21 +70,24 @@ auditFormatTests = testGroup "Degree Works audit formats (fictional audits)"
       , testCase "the course history reconciles against the audit's own totals" $ do
           text <- fixture theatreLayout
           let (rows, printed) = parseRows text
-              (bad, _) = reconcile rows printed text
+              (bad, _) = reconcile rows printed
           assertEqual "rows" 7 (length rows)
           assertEqual "sections" [("Area 1C", 1), ("Electives", 5), ("Not Counted", 1)]
             [(s, length [r | r <- rows, rwSection r == s]) | s <- ["Area 1C", "Electives", "Not Counted"]]
           assertEqual "discrepancies" [] bad
-      , testCase "the degree's own unit line is read, with the in-progress block beside it" $ do
+      , testCase "the degree's own unit line is on the reading, with the in-progress units beside it" $ do
+          rs <- rules
           printed <- fixture theatreLayout
-          degreeUnits printed @?= Just (DegreeUnits 90 23 0)
+          arDegree (readAudit rs printed) @?= Just (DegreeUnits 90 23 0)
           copied <- fixture mediaWeb
-          fmap (\d -> (duRequired d, duApplied d)) (degreeUnits copied) @?= Just (90, 23)
-          degreeUnits "Area 1A: English Composition   Still needed: 1 Class in ENGL C1000" @?= Nothing
+          fmap (\d -> (duRequired d, duApplied d)) (arDegree (readAudit rs copied)) @?= Just (90, 23)
+          taking <- readFile "test/fixtures/students/priya-raman-inprogress/audit-layout.txt"
+          arDegree (readAudit rs taking) @?= Just (DegreeUnits 90 33 11)
+          arDegree (readAudit rs "Area 1A: English Composition   Still needed: 1 Class in ENGL C1000") @?= Nothing
       , testCase "the history becomes a PESC document with one session per quarter" $ do
           text <- fixture theatreLayout
           let (rows, _) = parseRows text
-          doc <- either (assertFailure . ("foothillDoc: " ++)) pure (foothillDoc text rows)
+          doc <- either (assertFailure . ("header: " ++)) pure (flip foothillDoc rows <$> header text)
           assertEqual "person" "99000001" (pdPersonId doc)
           assertEqual "sessions" ["Fall 2023", "Winter 2024", "Spring 2024"] (map ssName (pdSessions doc))
       ]
@@ -124,11 +127,11 @@ auditFormatTests = testGroup "Degree Works audit formats (fictional audits)"
       , testCase "the course history is recovered too: one cell per line, and no field separators" $ do
           text <- fixture mediaWeb
           let (rows, printed) = parseRows text
-              (bad, _) = reconcile rows printed text
+              (bad, _) = reconcile rows printed
           assertEqual "rows" 6 (length rows)
           assertEqual "sections" [("Area 1C", 1), ("Electives", 5)]
             [(s, length [r | r <- rows, rwSection r == s]) | s <- ["Area 1C", "Electives"]]
-          assertEqual "the section totals the copy prints" [("Electives", (18, 5))] printed
+          assertEqual "the section totals the copy prints" [("Electives", (18, 5))] (prSections printed)
           assertEqual "discrepancies" [] bad
       ]
   ]
