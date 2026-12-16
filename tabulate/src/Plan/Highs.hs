@@ -22,12 +22,13 @@ import qualified Numeric.Optimization.MIP.LPFile as LPFile
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process (readProcessWithExitCode)
+import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import Text.Read (readMaybe)
 
 -- | Solve a model with the given command, which is @highs@ or a wrapper that ends in it, and the
 -- arguments that come before HiGHS's own. The time limit is HiGHS's @--time_limit@, in wall-clock seconds.
--- A run that leaves no readable solution file is an 'IOError'; the model and solution files are removed.
+-- A run that leaves no readable solution file is an 'IOError'. HiGHS runs inside a private temporary
+-- directory, so the model, the solution and the @Highs.log@ it writes where it runs are all removed.
 runHighs :: FilePath -> [String] -> Maybe Double -> MIP.Problem Scientific -> IO (MIP.Solution Scientific)
 runHighs command leading timeLimit problem = case LPFile.render MIP.def problem of
   Left err -> ioError (userError err)
@@ -36,7 +37,8 @@ runHighs command leading timeLimit problem = case LPFile.render MIP.def problem 
         solution = dir </> "model.sol"
         limit = maybe [] (\sec -> ["--time_limit", show sec]) timeLimit
     TLIO.writeFile model lp
-    _ <- readProcessWithExitCode command (leading ++ ["--model_file", model, "--solution_file", solution] ++ limit) ""
+    let arguments = leading ++ ["--model_file", model, "--solution_file", solution] ++ limit
+    _ <- readCreateProcessWithExitCode ((proc command arguments) {cwd = Just dir}) ""
     written <- doesFileExist solution
     if not written
       then ioError (userError "HiGHS wrote no solution file")

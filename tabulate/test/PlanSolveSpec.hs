@@ -10,7 +10,8 @@ import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (diffUTCTime, getCurrentTime)
-import System.Directory (findExecutable)
+import Control.Monad (when)
+import System.Directory (doesFileExist, findExecutable, removeFile)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertEqual, assertFailure, testCase, (@?=))
 
@@ -455,6 +456,12 @@ planSolveTests = testGroup "MIP solver backend"
           iterativeOptimum (EngineHighs cfg) syn01 (3, 40)
       , testCase "iterative HiGHS proves syn-06a infeasible" $ withHighs $ \cfg ->
           iterativeInfeasible (EngineHighs cfg) (syn06 [] False)
+      , testCase "a HiGHS solve leaves no log file where the planner runs" $ withHighs $ \cfg -> do
+          stale <- doesFileExist "Highs.log"
+          when stale (removeFile "Highs.log")
+          iterativeOptimum (EngineHighs cfg) syn01 (3, 40)
+          left <- doesFileExist "Highs.log"
+          assertBool "HiGHS wrote Highs.log into the working directory" (not left)
       , testCase "HiGHS under a budget still proves syn-03b: its limit and the kill are both wall-clock" $ withHighs $ \cfg -> do
           r <- solveIterativeWithBudget (Just 30) (EngineHighs cfg) (syn03 False)
           case srOutcome r of
