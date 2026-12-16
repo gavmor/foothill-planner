@@ -32,6 +32,8 @@ import PlanSolveSpec (planSolveTests)
 import PlanSessionSpec (planSessionTests)
 import PlanCliSpec (planCliTests)
 import PlanHorizonSpec (planHorizonTests)
+import PlanHorizonLayoutSpec (planHorizonLayoutTests)
+import PlanDegreeFiguresSpec (planDegreeFiguresTests)
 import Transcript
 
 -- Figures below were read off the UCSC unofficial transcript PDF (printed totals), not derived by this code.
@@ -41,7 +43,7 @@ loadUcsc = do
   either (assertFailure . ("parse: " ++)) pure (parseTranscript src)
 
 main :: IO ()
-main = defaultMain $ testGroup "all" [plannerTests, invariantTests, slugGuardTests, ingestTests, catalogTests, auditFormatTests, auditWebTests, configTests, tesTests, sankeyTests, sankeySvgTests, sankeyJsonTests, private "sankey plan" sankeyPlanTests, private "route" routeTests, private "brief" briefTests, briefSvgTests, riverTests, roadPageTests, private "ucsc transcript" ucscTests, capacityTests, patTests, planIRTests, planCompileTests, planAdaptTests, planSolveTests, planSessionTests, planCliTests, planHorizonTests]
+main = defaultMain $ testGroup "all" [plannerTests, invariantTests, slugGuardTests, ingestTests, catalogTests, auditFormatTests, auditWebTests, configTests, tesTests, sankeyTests, sankeySvgTests, sankeyJsonTests, private "sankey plan" sankeyPlanTests, private "route" routeTests, private "brief" briefTests, briefSvgTests, riverTests, roadPageTests, private "ucsc transcript" ucscTests, capacityTests, patTests, planIRTests, planCompileTests, planAdaptTests, planSolveTests, planSessionTests, planCliTests, planHorizonTests, planHorizonLayoutTests, planDegreeFiguresTests]
 
 ucscTests :: TestTree
 ucscTests = testGroup "ucsc.pesc.xml"

@@ -21,13 +21,13 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
 import Ingest.Audit
-  ( AuditReading (..), Row (..), SlotRule, anonymousDoc, foothillDoc, loadSlotRules, parseRows
-  , readAudit, reconcile, requirementSlots, slotRulesPath )
+  ( AuditReading (..), Printed (..), Row (..), SlotRule, anonymousDoc, header, loadSlotRules, parseRows
+  , readAudit, reconcile, requirementSlots, slotRulesPath, transcriptDoc )
 import Ingest.DegreeWorks
   ( WebBlock (..), WebCourse (..), WebDoc (..), WebLine (..), codesFrom, normNumber
   , readWebDoc, splitStatus, wcPartial, webLines )
 import Ingest.Pesc (PescCourse (..), PescDoc (..), PescSession (..), buildPesc)
-import Requirements (Slot (..))
+import Requirements (DegreeUnits (..), Slot (..))
 import TestPaths (testData)
 import Text.XML.Light (ppTopElement)
 import Transcript (allCourses, parseTranscript)
@@ -184,7 +184,7 @@ auditWebTests = testGroup "a Degree Works worksheet copied out of a browser (inv
           assertEqual "tabbed" [WColumns] (webLines ["Course\tTitle\tGrade\tUnits\tTerm\tRepeated"])
           assertEqual "one per line" [WColumns] (webLines ["Course", "Title", "Grade", "Units", "Term"])
       , testCase "no row is invented for the header: the copy never puts one under it" $
-          assertEqual "rows" ([], [])
+          assertEqual "rows" ([], Printed [] Nothing Nothing)
             (parseRows (unlines ["Course\tTitle\tGrade\tUnits\tTerm\tRepeated", "", "Electives"]))
       ]
 
@@ -285,24 +285,34 @@ auditWebTests = testGroup "a Degree Works worksheet copied out of a browser (inv
   , testGroup "7. a figure the copy does not print is not a disagreement"
       [ testCase "a browser copy prints no unit total and no Area 1 GPA, and reconciles clean" $ do
           let (rows, printed) = parseRows geOnly
-              (bad, _) = reconcile rows printed geOnly
+              (bad, _) = reconcile rows printed
           assertEqual "discrepancies" [] bad
       , testCase "it says instead that there was nothing to check those two against" $ do
           let (rows, printed) = parseRows geOnly
-              (_, notes) = reconcile rows printed geOnly
+              (_, notes) = reconcile rows printed
           assertBool ("expected a note about the unit total, got " ++ show notes)
             (any ("this text prints no \"Units required / Units applied\" line, so the 0 units" `isInfixOf`) notes)
       , testCase "a printed total that really disagrees is still a discrepancy" $ do
           let text = geOnly ++ "\nUnits required: 90   Units applied: 77\n"
               (rows, printed) = parseRows text
-              (bad, _) = reconcile rows printed text
+              (bad, _) = reconcile rows printed
           assertEqual "discrepancies" ["total applied 0 % 1 /= printed \"77\""] bad
+      , testCase "a class in progress is counted even when the copy stops before the In-progress block" $ do
+          r <- reading (geOnly ++ "\nUnits required: 90   Units applied: 77\n")
+          assertEqual "degree units" (Just (DegreeUnits 90 77 5)) (arDegree r)
       ]
 
   , testGroup "8. a copy with no header still yields a PESC document"
-      [ testCase "foothillDoc refuses it, because there is no student id in the text" $
+      [ testCase "no header is read from it, because there is no student id in the text" $
           assertBool "expected a refusal"
-            (either (const True) (const False) (foothillDoc geOnly (fst (parseRows geOnly))))
+            (either (const True) (const False) (header geOnly))
+      , testCase "the reading's document is the anonymous one, and says so" $ do
+          r <- reading geOnly
+          case transcriptDoc r of
+            Left why -> assertFailure ("transcriptDoc: " ++ why)
+            Right (doc, anonymous) -> do
+              assertEqual "anonymous" True anonymous
+              assertEqual "sessions" ["Fall 2099", "Winter 2100"] (map ssName (pdSessions doc))
       , testCase "anonymousDoc builds the same history with the identity fields empty" $ do
           let doc = anonymousDoc (fst (parseRows geOnly))
           assertEqual "person id" "" (pdPersonId doc)

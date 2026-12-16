@@ -452,7 +452,7 @@ adaptAssumptions tbl sources = (AdaptedAssumptions (M.fromListWith (\_ old -> ol
       [ ((cid, HeldCourse Nothing (aliasProv hit p)), [AliasApplied orig cid note p | Just (orig, note) <- [hit]])
       | (path, a) <- each, let p = prov path a, e <- R.asEquivalent a, let (cid, hit) = aliasLookup tbl (T.pack e) ]
     grants =
-      [ SlotGrant (SlotId sl) n Nothing (prov path a)
+      [ SlotGrant (SlotId sl) n Nothing (prov path a) (T.pack (R.asUcsc a))
       | (path, a) <- each, (sl, n) <- M.toList (M.fromListWith (+) [(T.pack x, 1 :: Int) | x <- R.asSlots a]) ]
 
 -- Units, transferability, grades ----------------------------------------------------------------------------------

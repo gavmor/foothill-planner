@@ -407,7 +407,7 @@ assumptionTests = testCase "assumptions become held equivalents and slot grants 
   M.keys held @?= map cid ["ENGL C1001", "MATH 1A", "PHIL 4"]
   assertBool "no units, scenario provenance"
     (and [isNothing' (hcUnits h) && isScenario (hcProvenance h) | h <- M.elems held])
-  [(s, n) | SlotGrant s n Nothing _ <- grants] @?= [(SlotId "1B", 1), (SlotId "3-hum", 1)]
+  [(s, n, by) | SlotGrant s n Nothing _ by <- grants] @?= [(SlotId "1B", 1, "WRIT 2"), (SlotId "3-hum", 1, "PHIL 9")]
   assertBool "grant provenance" (all (isScenario . sgProvenance) grants)
   assertEqual "every equivalent came from the file" (length (concatMap asEquivalent as)) (M.size held)
   ds @?= []

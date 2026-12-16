@@ -332,7 +332,7 @@ planSolveTests = testGroup "MIP solver backend"
   , testGroup "slot grants are counted once"
       [ testCase "a 1-course grant on a 2-course slot leaves exactly one course" $ do
           let sid = SlotId "s-g"
-              grant = SlotGrant sid 1 Nothing fixture
+              grant = SlotGrant sid 1 Nothing fixture "WRIT 2"
               rawSlot = (slot "s-g" GE [m1]) { slotMinCourses = Just 2 }
           p <- compiledGrant (grantFacts 1 [(m1, units 8 [])]) [rawSlot] (grantScenario 1 20 [grant])
           map slotMinCourses (probSlots p) @?= [Just 1]
@@ -351,7 +351,7 @@ planSolveTests = testGroup "MIP solver backend"
               other -> assertFailure ("solver: " ++ show other)
       , testCase "an 8-half-unit grant on a 16-half-unit slot leaves exactly one course" $ do
           let sid = SlotId "s-u"
-              grant = SlotGrant sid 0 (Just 8) fixture
+              grant = SlotGrant sid 0 (Just 8) fixture "WRIT 2"
               rawSlot = (slot "s-u" Major [m1]) { slotMinCourses = Nothing, slotMinUnits = Just 16 }
               rec = units 8 [(ScopeSlot sid, KnownApplicable 8 fixture)]
           p <- compiledGrant (grantFacts 1 [(m1, rec)]) [rawSlot] (grantScenario 1 20 [grant])
@@ -432,6 +432,11 @@ planSolveTests = testGroup "MIP solver backend"
             other -> assertFailure ("expected a proven optimum, got " ++ show other)
       , testCase "iterative CBC matches syn-01" $ withCbc $ \cfg ->
           iterativeOptimum (EngineCbc cfg) syn01 (3, 40)
+      , testCase "a horizon check below the longest leaves half the budget for the horizons after it" $ do
+          horizonSlice 12 9 10 @?= 5
+          horizonSlice 12 11 2.5 @?= 1.25
+          horizonSlice 12 12 2.5 @?= 2.5
+          assertBool "the solver is asked to stop before it is killed" (softLimit 10 < 10 && softLimit 10 > 0)
       , testCase "an exhausted global budget is unknown, not a crash" $ do
           r <- solveIterativeWithBudget (Just 0) (EngineLpSolve defaultLpSolveConfig) syn01
           case srOutcome r of

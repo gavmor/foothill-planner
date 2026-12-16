@@ -247,13 +247,19 @@ compileOfferings facts scen plannable = do
         in Right (t, SectionConstrained kept (conflictPairs kept), usedTba, [])
       Nothing -> case scenOfferingProjection scen of
         ExactSchedulesOnly -> Left (MissingTermSchedule t)
-        ProjectBySeason bySeason ->
-          case [ (src, cs, p) | Just src <- [M.lookup season bySeason]
-               , HistoricalSnapshot src' s cs p <- cfOfferings facts, src' == src, s == season ] of
-            ((src, cs, p) : _) ->
-              let prov = FromHistoricalTerm src t p
-              in Right (t, CourseProjected (M.fromSet (const prov) (cs `S.intersection` plannable)), False, [prov])
-            [] -> Left (MissingHistoricalSnapshot t season)
+        ProjectBySeason bySeason -> case M.lookup season bySeason of
+          Nothing -> Left (MissingHistoricalSnapshot t season)
+          Just NothingOffered ->
+            let TermId code = t
+                prov = FromScenario "no-season-snapshot"
+                  (code <> ": no " <> T.pack (show season) <> " schedule snapshot exists, so the term is planned with no offerings")
+            in Right (t, CourseProjected M.empty, False, [prov])
+          Just (ProjectFrom src) ->
+            case [(cs, p) | HistoricalSnapshot src' s cs p <- cfOfferings facts, src' == src, s == season] of
+              ((cs, p) : _) ->
+                let prov = FromHistoricalTerm src t p
+                in Right (t, CourseProjected (M.fromSet (const prov) (cs `S.intersection` plannable)), False, [prov])
+              [] -> Left (MissingHistoricalSnapshot t season)
 
 -- | A structural check that @rel@ admits every feasible plan of @ref@ without raising its completion quarter
 -- or attempted units. Necessary, not a proof that either problem matches the catalog; deliberately strict:

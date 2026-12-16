@@ -1,9 +1,12 @@
 {-# LANGUAGE FlexibleContexts, OverloadedStrings #-}
 -- | Read a Foothill Degree Works audit, as text:
 --
---  * 'requirementSlots' copies each unmet requirement's eligible-course list out of the audit text;
---  * 'parseRows' / 'reconcile' read the course history and check it against the audit's own totals;
---  * 'foothillDoc' turns that history into a PESC document.
+--  * 'readAudit' is the one place the text is read: everything after it works on an 'AuditReading',
+--    or on the narrower piece of one it needs, and never on the text again;
+--  * 'auditSlots' is each unmet requirement's eligible-course list;
+--  * 'reconcile' checks the course history against the figures the audit prints about itself;
+--  * 'transcriptDoc' turns that history into a PESC document;
+--  * 'arDegree' is the degree's own unit line, as the 'DegreeUnits' a plan's figures default from.
 --
 -- No major is named here. A requirement row is found structurally -- it is a label with
 -- @Still needed:@ against it -- and is then classified by the rules in @DATA\/audit-slot-rules.json@,
@@ -30,16 +33,22 @@ module Ingest.Audit
   , loadSlotRules
   , AuditReading (..)
   , readAudit
+  , auditSlots
   , requirementSlots
   , requirementRows
   , unmatchedRules
   , codesFrom
   , normNumber
   , Row (..)
+  , rowInProgress
+  , Printed (..)
   , parseRows
   , reconcile
+  , Header (..)
+  , header
   , foothillDoc
   , anonymousDoc
+  , transcriptDoc
   , splitFields
   , ingestRequirements
   , ingestFoothillPesc
@@ -60,7 +69,7 @@ import Ingest.DegreeWorks
   , unitsField, wcPartial )
 import Ingest.Pdf
 import Ingest.Pesc
-import Requirements (Slot (..), toSlotValue)
+import Requirements (DegreeUnits (..), Slot (..), toSlotValue)
 
 type Slot' = Slot
 
@@ -231,16 +240,18 @@ data AuditReading = AuditReading
   { arSlots   :: [Slot]
   , arRows    :: [(String, String)]              -- ^ every requirement row read, including ones that named no course
   , arCourses :: [Row]                           -- ^ the course history, as far as it is complete
-  , arTotals  :: [(String, (Rational, Int))]     -- ^ the units and classes each section declares
+  , arPrinted :: Printed                         -- ^ the figures the audit prints about itself
+  , arDegree  :: Maybe DegreeUnits               -- ^ the degree's unit line; 'Nothing' when the text prints none
+  , arHeader  :: Either String Header            -- ^ the page furniture naming the student, or what of it is absent
   , arMissing :: [String]
   } deriving (Eq, Show)
 
 readAudit :: [SlotRule] -> String -> AuditReading
-readAudit rules text = AuditReading slots rows courses totals missing
+readAudit rules text = AuditReading slots rows courses printed (degreeOf courses printed) (header text) missing
   where
     rows = requirementRows text
     slots = uniqueIds (mapMaybe (slotFromRow rules) rows)
-    (courses, totals) = parseRows text
+    (courses, printed) = parseRows text
     web = if twoColumn (lines text) then Nothing else Just (readWebDoc text)
     partial = length [c | d <- maybe [] (: []) web, c <- wdCourses d, wcPartial c]
     strays = length [s | s <- slots, slGroup s == "major"]
@@ -291,11 +302,14 @@ sectionPresent text name =
 -- a requirement the audit does not print is one the student has met, and an audit that lists no
 -- course codes at all is still worth what it does say, so both are readings, not failures.
 requirementSlots :: [SlotRule] -> String -> Either String [Slot]
-requirementSlots rules text
+requirementSlots rules = auditSlots . readAudit rules
+
+-- | A reading's slots, refused only when the text it came from was not an audit at all.
+auditSlots :: AuditReading -> Either String [Slot]
+auditSlots reading
   | null (arRows reading) && null (arCourses reading) =
       Left ("nothing to read: no line in this text says " ++ show stillNeeded ++ ", and no line is a course code")
   | otherwise = Right (arSlots reading)
-  where reading = readAudit rules text
 
 -- | The rules that matched nothing in this audit: requirements the student has already met, or
 -- requirements this audit prints under a label the rules do not know. Reported, never fatal.
@@ -314,6 +328,20 @@ data Row = Row
   , rwUnits   :: Rational
   , rwYear    :: Int
   , rwQuarter :: String
+  } deriving (Show, Eq)
+
+-- | Was the student still taking this class when the audit ran? Degree Works grades it @IP@ and, in
+-- the printed worksheet, lists it again under an @In-progress@ block.
+rowInProgress :: Row -> Bool
+rowInProgress r = rwGrade r == "IP" || rwSection r == "In-progress"
+
+-- | The figures the worksheet prints about itself: what a parse of its course history is checked
+-- against, and where the degree's own unit line is read. A figure the text does not print is absent
+-- here, never zero.
+data Printed = Printed
+  { prSections :: [(String, (Rational, Int))]   -- ^ section -> (units applied, classes applied)
+  , prDegree   :: Maybe (Rational, Rational)    -- ^ the first @Units required \/ Units applied@ line, which is the degree's
+  , prArea1Gpa :: Maybe Rational
   } deriving (Show, Eq)
 
 -- | Split a layout line on runs of two or more spaces.
@@ -337,12 +365,40 @@ parseRow section line = go (splitFields (dropWhile isSpace line))
     go (_ : fs) = go fs
     go [] = Nothing
 
--- | Rows plus the (units, classes) each section declares. Both shapes of text are read; which one
+-- | Rows plus the figures the audit prints about itself. Both shapes of text are read; which one
 -- this is is decided the same way 'requirementRows' decides it.
-parseRows :: String -> ([Row], [(String, (Rational, Int))])
-parseRows text
-  | twoColumn (lines text) = layoutParseRows text
-  | otherwise = webParseRows (readWebDoc text)
+parseRows :: String -> ([Row], Printed)
+parseRows text = (rows, printedFigures text sections)
+  where
+    (rows, sections)
+      | twoColumn (lines text) = layoutParseRows text
+      | otherwise = webParseRows (readWebDoc text)
+
+-- | The degree line and the Area 1 GPA sit in the same words in either shape of text, so they are
+-- read here once, beside the section totals the shape's own parser found.
+printedFigures :: String -> [(String, (Rational, Int))] -> Printed
+printedFigures text sections = Printed sections degree gpa
+  where
+    degree = case submatches "Units required: ([0-9]+(\\.[0-9]+)?)[[:space:]]+Units applied: ([0-9]+(\\.[0-9]+)?)" of
+      [_, required, _, applied, _] -> (,) <$> readDec required <*> readDec applied
+      _ -> Nothing
+    gpa = case submatches ("AREA 1 - ENGLISH COMMUNICATION[[:space:]]+INCOMPLETE[[:space:]]+Units required: [0-9]+"
+                           ++ "[[:space:]]+Units applied: [0-9]+[[:space:]]+Catalog year: [0-9-]+[[:space:]]+GPA: ([0-9.]+)") of
+      [_, x] -> readDec x
+      _ -> Nothing
+    submatches :: String -> [String]
+    submatches re = getAllTextSubmatches (text =~ re)
+
+-- | The degree line with the in-progress units beside it. Those are the larger of what the
+-- @In-progress@ block declares and what the listed in-progress classes add up to: a copy cut before
+-- the block still lists the classes, each once however many sections repeat it.
+degreeOf :: [Row] -> Printed -> Maybe DegreeUnits
+degreeOf rows printed = do
+  (required, applied) <- prDegree printed
+  pure (DegreeUnits required applied (max declared listed))
+  where
+    declared = maybe 0 fst (lookup "In-progress" (prSections printed))
+    listed = sum [u | (_, _, _, _, u) <- nub [(rwSubject r, rwNumber r, rwYear r, rwQuarter r, rwUnits r) | r <- rows, rowInProgress r]]
 
 -- | The web copy lists a course as five lines rather than five columns, so there is no field
 -- separator to split on. A record the copy cut short keeps no row here -- a course with no units and
@@ -378,7 +434,7 @@ layoutParseRows text = go "Area 1C" (lines text) [] []
 points :: String -> Maybe Rational
 points g = lookup g [("A", 4), ("A-", 37 / 10), ("B+", 33 / 10), ("B", 3), ("B-", 27 / 10), ("C+", 23 / 10), ("C", 2), ("C-", 17 / 10), ("D", 1)]
 
--- | Check the history against the audit's own printed figures; returns discrepancies plus notes on what cannot be checked.
+-- | Check the history against the figures the audit prints about itself; returns discrepancies plus notes on what cannot be checked.
 -- The degree total and the Area 1 total are read off the audit, never assumed: a 90-unit associate degree and a
 -- 12-unit Area 1 are this catalog's numbers, not every catalog's.
 --
@@ -387,28 +443,25 @@ points g = lookup g [("A", 4), ("A-", 37 / 10), ("B+", 33 / 10), ("B", 3), ("B-"
 -- and saying \"total applied 0 \/= printed Nothing\" of it would be reporting the absence of evidence
 -- as evidence of a mismatch. Those cases are notes instead -- the second half of the pair -- so that
 -- 'fst' stays what it claims to be: places the parse and the audit really contradict each other.
-reconcile :: [Row] -> [(String, (Rational, Int))] -> String -> ([String], [String])
-reconcile rows printed text = (bad, notes)
+reconcile :: [Row] -> Printed -> ([String], [String])
+reconcile rows printed = (bad, notes)
   where
     by s = [r | r <- rows, rwSection r == s]
     blockChecks = concat
       [ [ s ++ ": units " ++ show (sum (map rwUnits (by s))) ++ " /= printed " ++ show u | sum (map rwUnits (by s)) /= u ]
         ++ [ s ++ ": classes " ++ show (length (by s)) ++ " /= printed " ++ show c | length (by s) /= c ]
-      | s <- ["Electives", "Not Counted", "In-progress"], Just (u, c) <- [lookup s printed] ]
+      | s <- ["Electives", "Not Counted", "In-progress"], Just (u, c) <- [lookup s (prSections printed)] ]
     applied = sum (map rwUnits (by "Electives")) + sum (map rwUnits (by "Area 1C"))
-    totalPrinted = capture2 "Units required: ([0-9]+)[[:space:]]+Units applied: ([0-9]+)"
-    totalCheck = case totalPrinted of
+    totalCheck = case prDegree printed of
       Nothing -> []
-      Just (_, n) | fromInteger (read n) == applied -> []
-      Just (_, n) -> ["total applied " ++ show applied ++ " /= printed " ++ show n]
+      Just (_, n) | n == applied -> []
+      Just (_, n) -> ["total applied " ++ show applied ++ " /= printed " ++ show (decStr n)]
     g = by "Area 1C"
     gpaCalc = if null g then Nothing
               else do ps <- mapM (\r -> (* rwUnits r) <$> points (rwGrade r)) g
                       let r = sum ps / sum (map rwUnits g)
                       pure (fromInteger (round (r * 100)) / 100 :: Rational)
-    gpaPrinted = capture ("AREA 1 - ENGLISH COMMUNICATION[[:space:]]+INCOMPLETE[[:space:]]+Units required: [0-9]+"
-                          ++ "[[:space:]]+Units applied: [0-9]+[[:space:]]+Catalog year: [0-9-]+[[:space:]]+GPA: ([0-9.]+)")
-    gpaCheck = case (gpaCalc, gpaPrinted >>= readDec) of
+    gpaCheck = case (gpaCalc, prArea1Gpa printed) of
       (_, Nothing) -> []
       (Just a, Just b) | a == b -> []
       other -> ["Area 1 GPA computed/printed mismatch: " ++ show other]
@@ -417,18 +470,10 @@ reconcile rows printed text = (bad, notes)
       [ [ "Overall GPA is printed but cannot be recomputed: the audit lists F/W courses with 0 units, so the F-grade attempted units behind the GPA are not shown." ]
       , [ "this text prints no \"Units required / Units applied\" line, so the " ++ decStr applied
           ++ " units this parse applied are checked against nothing"
-        | totalPrinted == Nothing ]
+        | prDegree printed == Nothing ]
       , [ "this text prints no Area 1 GPA, so the GPA this parse computed is checked against nothing"
-        | gpaPrinted == Nothing, gpaCalc /= Nothing ]
+        | prArea1Gpa printed == Nothing, gpaCalc /= Nothing ]
       ]
-    capture :: String -> Maybe String
-    capture re = case getAllTextSubmatches (text =~ re) :: [String] of
-      [_, x] -> Just x
-      _ -> Nothing
-    capture2 :: String -> Maybe (String, String)
-    capture2 re = case getAllTextSubmatches (text =~ re) :: [String] of
-      [_, x, y] -> Just (x, y)
-      _ -> Nothing
 
 readDec :: String -> Maybe Rational
 readDec s = case readFloat s of
@@ -438,14 +483,22 @@ readDec s = case readFloat s of
 -- ---------------------------------------------------------------------------------------------
 -- PESC document
 
--- | Header facts from the audit: student id, "Last, First M" name, audit date (yyyymmdd), overall GPA.
-header :: String -> Either String (String, String, String, String)
+-- | The page furniture that names the student and dates the audit.
+data Header = Header
+  { hdStudentId :: String
+  , hdName      :: String   -- ^ @Last, First M@
+  , hdAuditDate :: String   -- ^ yyyymmdd
+  , hdGpa       :: String   -- ^ overall, as printed
+  } deriving (Show, Eq)
+
+-- | The header of a printed worksheet, or the first part of it the text does not carry.
+header :: String -> Either String Header
 header text = do
   sid <- cap "^Student ID[[:space:]]+([0-9]+)"
   name <- cap "^Student name[[:space:]]+(.+)$"
   d <- cap "Audit date[[:space:]]+([0-9]+/[0-9]+/[0-9]+)"
   gpa <- maybe (Left "overall GPA not found") Right gpaLine
-  pure (sid, name, ymd d, gpa)
+  pure (Header sid name (ymd d) gpa)
   where
     stripped = map (dropWhile isSpace) (lines text)
     cap :: String -> Either String String
@@ -468,20 +521,19 @@ sessionMonth q = fromMaybe "01" (lookup q [("Winter", "01"), ("Spring", "04"), (
 sessionSuffix q = fromMaybe "01" (lookup q [("Winter", "01"), ("Spring", "02"), ("Summer", "03"), ("Fall", "04")])
 
 -- | Build the PESC document. In-progress rows repeat a course already listed under its requirement block; the repeat is dropped.
-foothillDoc :: String -> [Row] -> Either String PescDoc
-foothillDoc text rows = do
-  (sid, name, ymd, gpa) <- header text
-  let (lastName, rest) = break (== ',') name
-      ws = words (drop 1 rest)
-      first = case ws of w : _ -> w; [] -> ""
-      middle = unwords (drop 1 ws)
-  pure PescDoc
-    { pdDocumentId = "FOOTHILL-" ++ sid ++ "-audit-" ++ ymd
-    , pdSource = "Foothill College (Degree Works audit, not a transcript)"
-    , pdDestination = first ++ " " ++ lastName ++ " (personal record)"
-    , pdPersonId = sid, pdFirst = first, pdMiddle = middle, pdLast = lastName
-    , pdCareer = PescSummary Nothing Nothing gpa Nothing Nothing
-    , pdSessions = auditSessions rows }
+foothillDoc :: Header -> [Row] -> PescDoc
+foothillDoc (Header sid name ymd gpa) rows = PescDoc
+  { pdDocumentId = "FOOTHILL-" ++ sid ++ "-audit-" ++ ymd
+  , pdSource = "Foothill College (Degree Works audit, not a transcript)"
+  , pdDestination = first ++ " " ++ lastName ++ " (personal record)"
+  , pdPersonId = sid, pdFirst = first, pdMiddle = middle, pdLast = lastName
+  , pdCareer = PescSummary Nothing Nothing gpa Nothing Nothing
+  , pdSessions = auditSessions rows }
+  where
+    (lastName, rest) = break (== ',') name
+    ws = words (drop 1 rest)
+    first = case ws of w : _ -> w; [] -> ""
+    middle = unwords (drop 1 ws)
 
 -- | The same document for a copy that carries no header at all.
 --
@@ -499,6 +551,17 @@ anonymousDoc rows = PescDoc
   , pdPersonId = "", pdFirst = "", pdMiddle = "", pdLast = ""
   , pdCareer = PescSummary Nothing Nothing "" Nothing Nothing
   , pdSessions = auditSessions rows }
+
+-- | A reading's course history as a PESC document, and whether it had to be built without the
+-- student's identity. A copy with no header keeps its history, so it gets 'anonymousDoc'; only a
+-- reading with no course in it has nothing to build, and then the reason given is the header's.
+transcriptDoc :: AuditReading -> Either String (PescDoc, Bool)
+transcriptDoc reading = case arHeader reading of
+  Right h -> Right (foothillDoc h rows, False)
+  Left why
+    | null rows -> Left why
+    | otherwise -> Right (anonymousDoc rows, True)
+  where rows = arCourses reading
 
 -- | The course history as PESC sessions, oldest first. An In-progress row repeats a course already
 -- listed under its requirement block; the repeat is dropped.
@@ -538,12 +601,12 @@ ingestFoothillPesc :: FilePath -> FilePath -> FilePath -> IO ()
 ingestFoothillPesc pdf out xsd = do
   text <- pdfText pdf
   let (rows, printed) = parseRows text
-      (bad, notes) = reconcile rows printed text
+      (bad, notes) = reconcile rows printed
   putStrLn ("rows parsed=" ++ show (length rows))
   mapM_ (putStrLn . ("NOT CHECKABLE: " ++)) notes
   if null bad then putStrLn "reconciliation: block unit totals, class counts, total units applied and Area 1 GPA all match the audit"
   else mapM_ putStrLn ("RECONCILIATION FAILED:" : bad) >> exitFailure
-  doc <- either fail pure (foothillDoc text rows)
+  doc <- either fail pure (flip foothillDoc rows <$> header text)
   writePesc out doc
   r <- validatePesc xsd out
   case r of

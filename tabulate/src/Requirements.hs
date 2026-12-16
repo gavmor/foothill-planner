@@ -4,6 +4,7 @@ module Requirements
   ( Slot (..)
   , Prefs (..)
   , Assumption (..)
+  , DegreeUnits (..)
   , toSlotValue
   , loadSlots
   , loadPrefs
@@ -31,6 +32,17 @@ data Slot = Slot
   , slMinUnits  :: Maybe Rational  -- a unit-denominated choice ("Select 15 units"): the units it needs, exactly;
                                  -- slCount then still holds the class count the weighted planner reads
   , slMinCourses :: Maybe Int  -- explicit course floor alongside min_units; count remains the legacy estimate
+  } deriving (Show, Eq)
+
+-- | What an audit prints about the degree as a whole, pared down to what a plan's degree figures can
+-- be defaulted from: the units the degree requires, the units the audit has applied to it, and the
+-- units of the classes still in progress when it ran. A worksheet can count in-progress classes in
+-- the applied figure -- Degree Works warns so on its transferable-units row -- and the degree line
+-- does not say how many it counted, so those units are carried beside it rather than subtracted.
+data DegreeUnits = DegreeUnits
+  { duRequired   :: Rational
+  , duApplied    :: Rational
+  , duInProgress :: Rational   -- ^ 0 when the audit lists no class in progress
   } deriving (Show, Eq)
 
 newtype SlotFile = SlotFile [Slot]

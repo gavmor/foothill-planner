@@ -151,7 +151,7 @@ run opts = do
           histories = [(t, se) | (t, se, UseHistorical, _) <- schedules]
           projection = case histories of
             [] -> ExactSchedulesOnly
-            _ -> ProjectBySeason (M.fromList [(se, t) | (t, se) <- histories])
+            _ -> ProjectBySeason (M.fromList [(se, ProjectFrom t) | (t, se) <- histories])
           solverConfig = LpSolveConfig (oSolverCommand opts) (oSolverTimeLimit opts)
           engine = case oEngine opts of
             EngineLpSolveChoice -> EngineLpSolve solverConfig
@@ -166,6 +166,7 @@ run opts = do
             , scElectives = electives
             , scBareCoreqs = RejectUnverifiedBareCoreq
             , scApplicability = applicability
+            , scGrantScope = RejectUnknownGrantSlots
             , scAssumeListedSlotUnits = oAssumeListedSlotUnits opts
             , scGradePolicy = GradePolicy False False False
             , scAllowedStatuses = S.singleton OpenSection
@@ -348,7 +349,8 @@ claimValue result = case (sessionClaim result, sessionSolve result) of
     [ "kind" .= (case claim of
         ExactUnderAssumptions -> "optimal-under-stated-assumptions" :: Text
         VerifiedRelaxation _ -> "verified-relaxation"
-        UnverifiedRelaxation _ -> "unverified-relaxation")
+        UnverifiedRelaxation _ -> "unverified-relaxation"
+        UnderProjectedOfferings _ -> "under-projected-offerings")
     , "reference" .= (case claim of
         VerifiedRelaxation ref -> String ref
         _ -> Null)
