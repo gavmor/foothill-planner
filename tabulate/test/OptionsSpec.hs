@@ -78,6 +78,7 @@ slots =
 query :: OptionsQuery
 query = OptionsQuery
   { oqSlots = slots
+  , oqPrefs = Prefs 13 [("major", 6), ("ge", 2)] 0.01 0.01 [] True True
   , oqHeld = S.fromList ["MATH 1A"]
   , oqOfferings = term
   , oqChosen = either (error . show) id (resolveCommitments term [Commitment "100" Registered, Commitment "200" Waitlisted])
@@ -350,5 +351,41 @@ optionsTests = testGroup "Options"
           assertEqual "engr lists no course" [] (items (field "courses" engr))
           assertEqual "engr counts its exclusion" (Number 1) (field "prerequisite-not-met" (field "excluded_by_reason" engr))
           assertEqual "no excluded list" [Null, Null] (map (field "excluded") (items (field "courses" calc)))
+      ]
+  , testGroup "slots the registered sections fill"
+      [ testCase "a slot a registered section fills is said to be covered, and the outline lists nothing to add for it" $ do
+          -- the student is registered in MATH 1B, which fills "quant" outright; MATH 1BH could fill it too
+          let q = query { oqSlots = [slot "quant" ["MATH 1B", "MATH 1BH"], slot "engr" ["ENGR 11"]]
+                        , oqChosen = either (error . show) id (resolveCommitments term [Commitment "302" Registered]), oqAvoid = [] }
+              r = findOptions q
+              text = renderOutline r
+          quant <- slotOf "quant" r
+          assertEqual "covered by" [Chosen "MATH 1B" "302" Registered] (soCovered quant)
+          has "-- quant  the quant requirement (needs 1; covered by what is registered)" text
+          has "   MATH 1B  CRN 302  registered: fills this slot if it is passed" text
+          assertBool ("nothing offered for a covered slot\n" ++ text) (not ("MATH 1BH" `isInfixOf` text))
+          let v = head ([s | s <- items (field "slots" (outlineValue r)), field "id" s == String "quant"] ++ [Null])
+          assertEqual "still needed" (Number 0) (field "still_needed" v)
+          assertEqual "no course listed" [] (items (field "courses" v))
+          assertEqual "who covers it" [String "302"] (map (field "crn") (items (field "covered_by" v)))
+      , testCase "asked for by id, a covered slot still lists every section" $ do
+          let q = query { oqSlots = [slot "quant" ["MATH 1B", "MATH 1BH"]], oqOnly = Just ["quant"]
+                        , oqChosen = either (error . show) id (resolveCommitments term [Commitment "302" Registered]), oqAvoid = [] }
+              text = renderOptions (findOptions q)
+          has "covered by what is registered" text
+          has "CRN 312  MATH-001BH-02W" text
+      , testCase "a waitlisted section covers nothing" $ do
+          let q = query { oqSlots = [slot "hist" ["HIST 4A"]] }
+          hist <- slotOf "hist" (findOptions q)
+          assertEqual "covered by" [] (soCovered hist)
+          has "-- hist  the hist requirement (needs 1; 0 courses, 0 sections could be added)" (renderOutline (findOptions q))
+      , testCase "a registered course counts once among slots of one kind, and a slot needing two is half covered" $ do
+          let two = (slot "pair" ["CHEM 1A", "PHYS 4A"]) { slCount = 2 }
+              q = query { oqSlots = [slot "chem" ["CHEM 1A"], slot "science" ["CHEM 1A", "PHYS 4A"]] }
+              r = findOptions q
+          covered <- mapM (\i -> soCovered <$> slotOf i r) ["chem", "science"]
+          assertEqual "one of the two" 1 (length (concat covered))
+          has "-- pair  the pair requirement (needs 2, 1 more beyond what is registered; 0 courses, 0 sections could be added)"
+            (renderOutline (findOptions query { oqSlots = [two] }))
       ]
   ]

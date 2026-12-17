@@ -22,6 +22,9 @@ module Schedule
   , timeNote
   , meetingDays
   , daysOf
+  , SeatFigures (..)
+  , seatFigures
+  , openSeats
   ) where
 
 import Data.Aeson (FromJSON (..), eitherDecodeFileStrict, withObject, (.:), (.:?), (.!=))
@@ -246,6 +249,38 @@ sectionOverlap a b
     da = daysOf a
     db = daysOf b
     couldShareADay = null da || null db || any (`elem` db) da
+
+-- | A section's seat line as the numbers it prints.
+data SeatFigures = SeatFigures
+  { sfOpen         :: Int
+  , sfCapacity     :: Int
+  , sfWaitOpen     :: Int
+  , sfWaitCapacity :: Int
+  } deriving (Eq, Show)
+
+-- | "3 of 40 seats open; 10 of 10 waitlist seats open" as numbers. A count may be negative: the
+-- schedule prints an over-enrolled section as "-1 of 40".
+seatFigures :: String -> Maybe SeatFigures
+seatFigures s = case break (== ';') s of
+  (seats, _ : waitlist) -> do
+    (a, b) <- figures "seats" seats
+    (c, d) <- figures "waitlist" waitlist
+    Just (SeatFigures a b c d)
+  _ -> Nothing
+  where
+    figures :: String -> String -> Maybe (Int, Int)
+    figures kind part = case words part of
+      a : "of" : b : k : _ | k == kind -> (,) <$> int a <*> int b
+      _ -> Nothing
+    int w = case w of
+      '-' : ds | isNumber ds -> Just (negate (read ds))
+      ds | isNumber ds -> Just (read ds)
+      _ -> Nothing
+    isNumber ds = not (null ds) && all isDigit ds
+
+-- | The seats a section still has, never below none; Nothing when its seat line prints no figures.
+openSeats :: Section -> Maybe Int
+openSeats = fmap (max 0 . sfOpen) . seatFigures . secSeats
 
 -- | Two sections conflict when their published times say they do. A time nobody published is not a
 -- conflict -- see 'sectionOverlap' for what it is instead. Kept as its own cheap test because the

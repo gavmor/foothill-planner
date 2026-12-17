@@ -195,6 +195,16 @@ plannerTests = testGroup "schedule logic"
           assertEqual "units" [10] (plUnits p)
           let secs = [secName (pkSection k) | k <- plPicks p, secName (pkSection k) `elem` ["a1", "b1"]]
           assertBool "a1 and b1 never together" (length secs < 2)
+      , testCase "a nearly full section loses to a roomy one that meets a day more; among equals the roomiest is taken" $ do
+          let seats n crn sec = sec { secCrn = crn, secStatus = "Open", secSeats = show (n :: Int) ++ " of 30 seats open; 10 of 10 waitlist seats open" }
+              online = seats 1 "1" (section "last-seat" full [])
+              roomy = seats 21 "2" (section "roomy" full [meeting "L" "MW 1:30 PM-3:45 PM"])
+              crnOf ss = map (secCrn . pkSection) (plPicks (plan (Config [slot "w" "writing" ["W 9"]] prefs S.empty [[offering "W 9" 5 "" ss]] [])))
+          assertEqual "the last seat is not the pick" ["2"] (crnOf [online, roomy])
+          assertEqual "most seats among equals" ["5"]
+            (crnOf [seats 7 "3" (section "a" full []), seats 16 "5" (section "b" full []), seats 9 "4" (section "c" full [])])
+          assertEqual "seats nobody printed are not held against a section" ["6"]
+            (crnOf [(section "unprinted" full []) { secCrn = "6" }, roomy])
       , testCase "a closed section is never chosen" $ do
           let closed = (section "c" full [meeting "L" "MW 9:00 AM-10:15 AM"]) { secStatus = "Closed" }
               w = [offering "A 1" 5 "" [closed]]

@@ -19,6 +19,7 @@ module Planner
   , Plan (..)
   , plan
   , planRolling
+  , heldFills
   , unitsWithWaitlist
   , unlockValues
   , slotWeight
@@ -151,11 +152,26 @@ data St = St
   , stUnits :: [Double]
   }
 
+-- | How much a section is liked, as a penalty: a waitlist, each day on campus, each start before nine.
+-- A section's last seats are the first to go, so one with fewer than 'scarceBelow' left loses a share
+-- of the waitlist penalty, all of it at none: an open section is never ranked below a waitlist for its
+-- seats, and a nearly full one never outranks a roomy one for meeting a day less. A section whose
+-- seats are not printed is not penalised for them.
 sectionPref :: Section -> Double
 sectionPref sec =
-  negate (if secStatus sec == "Waitlist" then 0.3 else 0)
+  negate (max waitlist scarcity)
     - 0.05 * fromIntegral (length (daysOf sec))
     - 0.02 * fromIntegral (length [() | m <- secMeetings sec, Just (a, _) <- [mTime m], a < 9 * 60])
+  where
+    waitlistPenalty = 0.3
+    waitlist = if secStatus sec == "Waitlist" then waitlistPenalty else 0
+    scarcity = case openSeats sec of
+      Just n | n < scarceBelow -> waitlistPenalty * fromIntegral (scarceBelow - n) / fromIntegral scarceBelow
+      _ -> 0
+
+-- | Open seats below which a section counts as nearly full.
+scarceBelow :: Int
+scarceBelow = 5
 
 openSections :: Offering -> [Section]
 openSections = filter ((/= "Closed") . secStatus) . ofSections
@@ -209,7 +225,8 @@ assignTerm busy picks = fmap withPinned (go (sortBy (comparing (length . section
       _ -> Just (reverse chosen, acc)
     go (p : ps) chosen acc best = foldl' try best cands
       where
-        cands = sortBy (comparing (Down . sectionPref)) (sectionsOf p)
+        -- the first of equally liked sections is kept, so among those the one with most seats leads
+        cands = sortBy (comparing (\sec -> (Down (sectionPref sec), Down (openSeats sec)))) (sectionsOf p)
         optimistic = acc + sum [maximum (map sectionPref (sectionsOf q)) | q <- ps, not (null (sectionsOf q))]
         try b sec
           | maybe False ((>= optimistic + sectionPref sec) . snd) b = b
@@ -248,6 +265,11 @@ unlockValues cfg = M.fromListWith (+)
     walk seen (x : xs)
       | x `S.member` seen = walk seen xs
       | otherwise = walk (S.insert x seen) (directDeps x ++ xs)
+
+-- | The slots the registered sections fill by themselves, as 'plan' credits them: the plan with
+-- nothing offered to add. A waitlisted section fills none.
+heldFills :: Config -> [Fill]
+heldFills cfg = plFills (plan cfg { cfgOfferings = map (const []) (cfgOfferings cfg) })
 
 plan :: Config -> Plan
 plan cfg = finish (phase2 (go priority start Nothing))
