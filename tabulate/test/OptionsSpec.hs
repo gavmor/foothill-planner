@@ -328,4 +328,27 @@ optionsTests = testGroup "Options"
           assertEqual "course" (String "not-met") (field "status" (field "prerequisite" engr))
           assertEqual "no cap, no flag" Null (field "over_cap" engr)
       ]
+  , testGroup "the outline"
+      [ testCase "every section that could be added keeps its CRN, time and dated seats; the rest are counted by reason" $ do
+          let text = renderOutline (findOptions query { oqOnly = Just ["calc"] })
+          has ("CRN 302  Lecture F 9:00 AM-12:00 PM  | Open (3 of 40 seats open; 10 of 10 waitlist seats open [" ++ source ++ "])  | time: checked clear") text
+          has "CRN 311  Lecture TBA TBA  | Open" text
+          has "| time: could NOT be checked (TBA)" text
+          has "| time: cannot clash (no meeting time)" text
+          has "not available: 4 sections (closed 1, waitlist-only 1, time-clash 2)" text
+          assertBool "an excluded section is not spelled out" (not ("CRN 304" `isInfixOf` text))
+      , testCase "a slot with nothing to add still lists its full sections with their waitlist figures" $ do
+          let text = renderOutline (findOptions query { oqOnly = Just ["phys"] })
+          has "NO OPTION this term" text
+          has "PHYS 4A  CRN 502  Waitlist  0 of 30 seats open; 4 of 10 waitlist seats open" text
+      , testCase "the structured outline leaves out courses with nothing to add and counts exclusions by reason" $ do
+          let v = outlineValue (findOptions query { oqOnly = Just ["engr", "calc"] })
+              slotNamed i = head ([s | s <- items (field "slots" v), field "id" s == String i] ++ [Null])
+              calc = slotNamed "calc"
+              engr = slotNamed "engr"
+          assertEqual "detail" (String "outline") (field "detail" v)
+          assertEqual "engr lists no course" [] (items (field "courses" engr))
+          assertEqual "engr counts its exclusion" (Number 1) (field "prerequisite-not-met" (field "excluded_by_reason" engr))
+          assertEqual "no excluded list" [Null, Null] (map (field "excluded") (items (field "courses" calc)))
+      ]
   ]

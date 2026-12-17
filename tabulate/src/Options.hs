@@ -25,6 +25,8 @@ module Options
   , findOptions
   , renderOptions
   , optionsValue
+  , renderOutline
+  , outlineValue
   , parseTimeWindow
   , windowLabel
   , seatFigures
@@ -36,6 +38,7 @@ module Options
   ) where
 
 import Data.Aeson (Value, object, (.=))
+import qualified Data.Aeson.Key as Key
 import Data.Aeson.Types (Pair)
 import Data.Char (isDigit, isSpace, toLower, toUpper)
 import Data.Either (partitionEithers)
@@ -411,9 +414,31 @@ crossNote = "each section is checked against the chosen sections and avoided win
 
 -- Text -------------------------------------------------------------------------------------------------
 
+-- | How much of an answer is spelled out. Every unmet slot of a real record is some two thousand
+-- lines in full, more than a reader asked "what could I add" wants; the outline keeps every section
+-- that could be added, one line each, and counts the rest by reason.
+data Detail = Full | Outline deriving (Eq)
+
 -- | The answer as text, in the manner of 'PlanReport.renderPlan'.
 renderOptions :: OptionsResult -> String
-renderOptions r = unlines $
+renderOptions = renderWith Full
+
+-- | Every section that could be added, one line each; what could not, counted by reason. For an
+-- answer over many slots: ask again for a few of them to see each excluded section and why.
+renderOutline :: OptionsResult -> String
+renderOutline = renderWith Outline
+
+-- | How many excluded sections carry each reason, in the order the reasons are declared. A section
+-- with two reasons counts under both.
+reasonCounts :: [CourseOptions] -> [(String, Int)]
+reasonCounts courses =
+  [ (code, n)
+  | code <- ["closed", "waitlist-only", "no-capacity", "status-unknown", "time-clash", "prerequisite-not-met", "already-chosen"]
+  , let n = length [() | c <- courses, e <- coExcluded c, code `elem` map reasonCode (exReasons e)]
+  , n > 0 ]
+
+renderWith :: Detail -> OptionsResult -> String
+renderWith detail r = unlines $
   [ "sections that could be added, by unmet requirement"
   , "schedule data: " ++ orReading r
   , "chosen so far: " ++ unitsText registered ++ " units registered"
@@ -426,6 +451,8 @@ renderOptions r = unlines $
   ++ [ "! not an unmet requirement slot, so not answered: " ++ unwords (orUnknownSlots r) | not (null (orUnknownSlots r)) ]
   ++ concatMap slotLines (orSlots r)
   ++ [ "", crossNote ]
+  ++ [ "this is the outline: name a few slot ids to see every section that cannot be added and the reason for each"
+     | detail == Outline ]
   where
     source = orSeatSource r
     registered = orRegisteredUnits r
@@ -439,7 +466,9 @@ renderOptions r = unlines $
           ++ ", " ++ count (optionCount s) "section" "sections" ++ " could be added)"
       ]
       ++ noOption s
-      ++ concatMap courseLines (soCourses s)
+      ++ (case detail of
+            Full -> concatMap courseLines (soCourses s)
+            Outline -> concatMap outlineCourse (filter (not . null . coOptions) (soCourses s)) ++ notAvailable s)
       ++ [ "   " ++ count (soDualEnrollment s) "high-school dual-enrollment section" "high-school dual-enrollment sections" ++ " left out"
          | soDualEnrollment s > 0 ]
 
@@ -451,6 +480,24 @@ renderOptions r = unlines $
                 "   its full sections, with their waitlist figures:"
                   : [ "      " ++ course ++ "  CRN " ++ secCrn sec ++ "  " ++ secStatus sec ++ "  " ++ seatsShown source sec
                     | (course, sec) <- fullSections s ])
+
+    -- a course that has something to add: its flags, then each addable section on one line
+    outlineCourse c =
+      [ "   " ++ coId c ++ "  " ++ coTitle c ++ "  [" ++ unitsText (coUnits c) ++ "u]  prerequisite: " ++ prereqNote c
+          ++ (if null (coAlsoFills c) then "" else "  also fills: " ++ unwords (coAlsoFills c))
+          ++ (if coOverCap c then "  ! OVER THE CAP" else "") ]
+      ++ [ "      CRN " ++ secCrn sec ++ "  " ++ meetingsLine sec ++ "  | " ++ secStatus sec ++ " (" ++ seatsShown source sec ++ ")  | time: "
+             ++ (case opTime op of
+                   CheckedClear -> "checked clear"
+                   CannotClash -> "cannot clash (no meeting time)"
+                   NotChecked _ -> "could NOT be checked (TBA)")
+         | op <- coOptions c, let sec = opSection op ]
+
+    notAvailable s = case reasonCounts (soCourses s) of
+      [] -> []
+      counts ->
+        [ "   not available: " ++ count (sum (map (length . coExcluded) (soCourses s))) "section" "sections" ++ " ("
+            ++ intercalate ", " [code ++ " " ++ show n | (code, n) <- counts] ++ ")" ]
 
     courseLines c =
       [ "   " ++ coId c ++ "  " ++ coTitle c ++ "  [" ++ unitsText (coUnits c) ++ "u]  "
@@ -483,7 +530,15 @@ renderOptions r = unlines $
 
 -- | The same answer as 'renderOptions', structured: slots, their courses, each course's sections.
 optionsValue :: OptionsResult -> Value
-optionsValue r = object
+optionsValue = valueWith Full
+
+-- | The same answer as 'renderOutline', structured: courses with nothing to add are left out, and
+-- excluded sections are counted by reason for each slot instead of listed.
+outlineValue :: OptionsResult -> Value
+outlineValue = valueWith Outline
+
+valueWith :: Detail -> OptionsResult -> Value
+valueWith detail r = object
   [ "schedule_data" .= orReading r
   , "seat_source" .= source
   , "waitlist_counted" .= orWaitlist r
@@ -494,6 +549,7 @@ optionsValue r = object
   , "chosen" .= map chosenValue (orChosen r)
   , "avoided" .= map windowValue (orAvoid r)
   , "unknown_slots" .= orUnknownSlots r
+  , "detail" .= (case detail of Full -> "full"; Outline -> "outline" :: String)
   , "slots" .= map slotValue (orSlots r)
   , "note" .= crossNote
   ]
@@ -511,7 +567,10 @@ optionsValue r = object
           , "excluded" .= sum (map (length . coExcluded) (soCourses s))
           , "dual_enrollment_left_out" .= soDualEnrollment s ]
       , "no_option" .= (optionCount s == 0)
-      , "courses" .= map courseValue (soCourses s)
+      , "excluded_by_reason" .= object [ Key.fromString code .= n | (code, n) <- reasonCounts (soCourses s) ]
+      , "courses" .= map courseValue (case detail of
+          Full -> soCourses s
+          Outline -> filter (not . null . coOptions) (soCourses s))
       ]
       ++ [ "full_sections" .= [object (("course" .= course) : sectionFields sec) | (course, sec) <- fullSections s]
          | optionCount s == 0 ]
@@ -530,9 +589,10 @@ optionsValue r = object
       ++ [ "over_cap" .= coOverCap c | Just _ <- [orUnitCap r] ]
       ++ [ "sections" .= [ object (sectionFields sec ++ ["time_check" .= timeCheckValue sec (opTime op)])
                          | op <- coOptions c, let sec = opSection op ]
-         , "excluded" .= [ object (sectionFields sec ++ ["reasons" .= map (reasonValue (coId c) sec) (exReasons e)])
-                         | e <- coExcluded c, let sec = exSection e ]
          ]
+      ++ [ "excluded" .= [ object (sectionFields sec ++ ["reasons" .= map (reasonValue (coId c) sec) (exReasons e)])
+                         | e <- coExcluded c, let sec = exSection e ]
+         | detail == Full ]
 
     prereqCode c = case coPrereq c of
       PrOK | null (words (coPrereqText c)) -> "none-listed" :: String
