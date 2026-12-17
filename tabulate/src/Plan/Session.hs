@@ -681,7 +681,7 @@ renderCommitments :: Problem -> Maybe PlanSolution -> [Text]
 renderCommitments prob plan = case probCommitted prob of
   [] -> []
   held ->
-    "commitments (stated in the planning request and matched to the schedule snapshot by CRN; their times and seats are the snapshot's, not the live schedule's):"
+    "commitments (stated in the planning request and matched by CRN to the schedule read for their quarter; their times and seats are that reading's, as old as it is):"
       : concatMap line held ++ maybe [] (map load . committedLoads prob) plan
   where
     line c =

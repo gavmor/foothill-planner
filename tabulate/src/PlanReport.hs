@@ -2,6 +2,10 @@
 module PlanReport
   ( World (..)
   , loadWorld
+  , loadWorldWith
+  , TermLabel (..)
+  , termNamed
+  , termLabels
   , listSnapshots
   , horizonTerms
   , horizonTermsFor
@@ -12,6 +16,7 @@ module PlanReport
   , scenario
   , programSlots
   , renderPlan
+  , fmtU
   , passingCodes
   ) where
 
@@ -21,9 +26,11 @@ import Data.Char (isDigit)
 import Data.List (intercalate, isPrefixOf, isSuffixOf, nub, sortOn)
 import Data.Maybe (isJust)
 import qualified Data.Set as S
+import Data.Time (NominalDiffTime, UTCTime)
 
 import Capacity (Capacity (..), defaultRules, estimateCapacity, loads)
 import Commitment
+import Freshness (describeReading, seatStamp)
 import Planner
 import Prereq
 import Programs (auditSlug, programsDir)
@@ -38,6 +45,8 @@ data World = World
   , wFoothill    :: Transcript
   , wUcsc        :: Transcript
   , wOfferings   :: [[Offering]]
+  , wSchedules   :: [TermSchedule]
+    -- ^ the reading each term's offerings came from, term for term with 'wOfferings'
   , wTermNames   :: [String]
   , wCapacity    :: Capacity   -- ^ what the academic record says about units a quarter
   , wCommitted   :: [(Int, Committed)]
@@ -112,7 +121,12 @@ horizonTermsFor n dataDir = horizonTermsFrom n <$> listSnapshots dataDir
 -- | Load the schedules and the two PESC transcripts, and, from the folder that holds the transcripts, the audit-derived
 -- requirements, preferences and UCSC assumptions.
 loadWorld :: FilePath -> FilePath -> [(String, FilePath)] -> IO World
-loadWorld foothillXml ucscXml terms = do
+loadWorld = loadWorldWith loadTermSchedule
+
+-- | 'loadWorld' with the caller's way of reading a term's schedule from its snapshot file: the file
+-- as it is, or a newer reading of the same term ('Freshness.refreshed').
+loadWorldWith :: (FilePath -> IO TermSchedule) -> FilePath -> FilePath -> [(String, FilePath)] -> IO World
+loadWorldWith readTerm foothillXml ucscXml terms = do
   -- your audit, preferences and assumptions sit beside your transcripts, not in the data directory
   let privateDir = takeDirectory foothillXml
   slots <- loadSlots (privateDir ++ "/requirements.json")
@@ -120,13 +134,13 @@ loadWorld foothillXml ucscXml terms = do
   ass <- loadAssumptions (privateDir ++ "/ucsc-assumptions.toml")
   fh <- readT foothillXml
   uc <- readT ucscXml
-  offs <- mapM (loadSchedule . snd) terms
+  schedules <- mapM (readTerm . snd) terms
   let capacity = estimateCapacity defaultRules (loads fh ++ loads uc)
       -- the record sets the cap unless preferences do, or the record cannot say
       prefs = case capUnits capacity of
         Just c | not (pCapFixed prefs0) -> prefs0 { pMaxUnits = c }
         _ -> prefs0
-  pure (World slots prefs ass fh uc offs (map fst terms) capacity [])
+  pure (World slots prefs ass fh uc (map tsOfferings schedules) schedules (map fst terms) capacity [])
   where
     readT f = readFile f >>= either (\e -> fail (f ++ ": " ++ e)) pure . parseTranscript
 
@@ -174,36 +188,52 @@ meetingStr sec
     ms = secMeetings sec
     note = timeNote sec
 
+-- | A planned term as a plan names it: what it is called, where its schedule was read from, and the
+-- few words that go beside each of its seat counts. The last two are empty when nothing is known of the
+-- reading, and then nothing is said.
+data TermLabel = TermLabel { tlName, tlReading, tlSeatStamp :: String }
+
+-- | A term with only a name.
+termNamed :: String -> TermLabel
+termNamed name = TermLabel name "" ""
+
+-- | A world's terms, each with the age of its schedule as of @now@, a snapshot older than @limit@ marked.
+termLabels :: UTCTime -> NominalDiffTime -> World -> [TermLabel]
+termLabels now limit w =
+  [ TermLabel name (describeReading now limit schedule) (seatStamp schedule)
+  | (name, schedule) <- zip (wTermNames w) (wSchedules w) ]
+
 -- | The plan as text. The unit cap is used only to say where the stated commitments meet it: a term whose
 -- registered sections already exceed it, and a term a waitlisted seat would push over it.
-renderPlan :: Double -> [String] -> Plan -> String
-renderPlan cap termNames p = unlines $
+renderPlan :: Double -> [TermLabel] -> Plan -> String
+renderPlan cap terms p = unlines $
   concat
-    [ [ "-- " ++ name ++ " (" ++ fmtU (plUnits p !! t) ++ " units" ++ withWaitlist t ++ ")" ]
+    [ [ "-- " ++ tlName term ++ " (" ++ fmtU (plUnits p !! t) ++ " units" ++ withWaitlist t ++ ")" ]
+      ++ [ "   schedule data: " ++ tlReading term | not (null (tlReading term)) ]
       ++ concat
            [ [ "   " ++ courseLine pk ++ standingTag pk ]
-               ++ sectionLines pk
+               ++ sectionLines term pk
                ++ [ "      fills: " ++ (let fs = [slId (siSlot (fiSlot f)) | f <- plFills p, fiCourse f == ofId (pkOffer pk)] in if null fs then "(none)" else unwords fs)
                   , "      prerequisite: " ++ prereqNote pk
                   ]
            | pk <- plPicks p, pkTerm pk == t ]
       ++ concat
            [ [ "   WAITLISTED, counted in nothing above: " ++ courseLine pk ]
-               ++ sectionLines pk
+               ++ sectionLines term pk
                ++ [ "      its meeting times are kept free, and " ++ ofId (pkOffer pk) ++ " is not planned again in this term"
                   , "      prerequisite: " ++ prereqNote pk
                   ]
            | pk <- plWaitlisted p, pkTerm pk == t ]
       ++ [ "   ! " ++ note | note <- overlapNotes t ++ capNotes t ]
-    | (t, name) <- zip [0 ..] termNames
+    | (t, term) <- zip [0 ..] terms
     ]
   ++ [ ""
      , "slots filled: " ++ show (length (plFills p)) ++ "   still open after these terms: "
          ++ (let u = [slId (siSlot s) ++ (if slCount (siSlot s) > 1 then "#" ++ show (siIdx s) else "") | s <- plUnfilled p] in if null u then "none" else unwords u)
      , "score: " ++ show (fromIntegral (round (plScore p * 100) :: Int) / 100 :: Double)
      ]
-  ++ [ "registered and waitlisted sections are as the request stated them, matched to the schedule snapshot by CRN: "
-         ++ "their times, seats and status are the snapshot's, not the live schedule's"
+  ++ [ "registered and waitlisted sections are as the request stated them, matched by CRN to the schedule read for "
+         ++ "their quarter: their times, seats and status are that reading's, as old as it is"
      | not (null stated) ]
   where
     stated = [pk | pk <- plPicks p, isJust (pkStanding pk)] ++ plWaitlisted p
@@ -212,10 +242,11 @@ renderPlan cap termNames p = unlines $
       let o = pkOffer pk
           s = pkSection pk
       in ofId o ++ "  " ++ ofTitle o ++ "  [" ++ fmtU (fromRational (ofUnits o)) ++ "u]  " ++ secName s ++ "  CRN " ++ secCrn s
-    sectionLines pk =
+    sectionLines term pk =
       let s = pkSection pk
       in [ "      " ++ meetingStr s
          , "      " ++ secModality s ++ " | " ++ secStatus s ++ (if null (secSeats s) then "" else " (" ++ secSeats s ++ ")")
+             ++ (if null (tlSeatStamp term) then "" else "  [" ++ tlSeatStamp term ++ "]")
          ]
     standingTag pk = case pkStanding pk of
       Just Registered -> "  REGISTERED, kept as stated"

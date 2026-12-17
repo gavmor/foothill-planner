@@ -5,7 +5,11 @@ module Schedule
   , Meeting (..)
   , Section (..)
   , Offering (..)
+  , TermSchedule (..)
+  , Basis (..)
+  , WhySaved (..)
   , loadSchedule
+  , loadTermSchedule
   , parseMeeting
   , parseMeetingInRoom
   , parseUnits
@@ -21,6 +25,7 @@ module Schedule
   ) where
 
 import Data.Aeson (FromJSON (..), eitherDecodeFileStrict, withObject, (.:), (.:?), (.!=))
+import Data.Time (UTCTime, defaultTimeLocale, parseTimeM)
 import Data.Char (isDigit, isSpace, toLower)
 import Data.List (nub)
 import Numeric (readFloat)
@@ -57,10 +62,37 @@ data Offering = Offering
   , ofSections        :: [Section]
   } deriving (Eq, Show)
 
-newtype Snapshot = Snapshot [Offering]
+-- | How a term's schedule was read. A saved snapshot says why it is not a live reading, because the
+-- two reasons mean different things to a student: one is "nobody looked", the other "we could not".
+data Basis
+  = Live             -- ^ read from the college's own schedule page for this request
+  | Saved WhySaved   -- ^ the snapshot kept with the data files
+  deriving (Eq, Show)
 
-instance FromJSON Snapshot where
-  parseJSON = withObject "snapshot" $ \o -> Snapshot <$> o .: "courses"
+data WhySaved
+  = NotLookedUp           -- ^ no live reading was asked for
+  | TermOver              -- ^ the term has ended: its seats no longer change, so nothing is looked up
+  | LookupFailed String   -- ^ a live reading was tried and did not come back; the reason, without the request
+  deriving (Eq, Show)
+
+-- | One term's class schedule, and what is known about when and how it was read.
+data TermSchedule = TermSchedule
+  { tsTerm      :: String          -- ^ @\"2027W\"@; empty when the file does not say
+  , tsBasis     :: Basis
+  , tsFetched   :: Maybe UTCTime   -- ^ when the college's page was read; 'Nothing' when the file does not say
+  , tsSource    :: String          -- ^ the page it was read from
+  , tsOfferings :: [Offering]
+  } deriving (Eq, Show)
+
+-- | A snapshot document, as "Ingest.Schedule" writes it. Decoded as 'Saved': a caller holding a page
+-- it has just fetched says so itself.
+instance FromJSON TermSchedule where
+  parseJSON = withObject "snapshot" $ \o -> do
+    term <- o .:? "term" .!= ""
+    fetched <- o .:? "fetched" .!= ""
+    source <- o .:? "source" .!= ""
+    TermSchedule term (Saved NotLookedUp) (stamp fetched) source <$> o .: "courses"
+    where stamp = parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%Ez"
 
 instance FromJSON Offering where
   parseJSON = withObject "course" $ \o -> do
@@ -93,11 +125,11 @@ instance FromJSON Meeting where
     pure (parseMeetingInRoom rm ty w)
 
 loadSchedule :: FilePath -> IO [Offering]
-loadSchedule f = do
-  r <- eitherDecodeFileStrict f
-  case r of
-    Left e -> fail (f ++ ": " ++ e)
-    Right (Snapshot os) -> pure os
+loadSchedule = fmap tsOfferings . loadTermSchedule
+
+-- | A snapshot file with its own account of where and when it was read.
+loadTermSchedule :: FilePath -> IO TermSchedule
+loadTermSchedule f = eitherDecodeFileStrict f >>= either (\e -> fail (f ++ ": " ++ e)) pure
 
 -- | "4 units" -> 4, "4.5 units" -> 9/2, "1-3 units" -> 1 (lower bound).
 parseUnits :: String -> Rational

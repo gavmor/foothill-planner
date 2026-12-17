@@ -15,7 +15,7 @@ module Plan.Horizon
   , layoutHorizon, publishedRuns
   , quarterIsPublished
   , horizonProjection, horizonSnapshots
-  , renderQuarter, renderHorizonError
+  , renderQuarter, renderQuarterRead, renderHorizonError
   ) where
 
 import Data.Char (isDigit)
@@ -144,8 +144,13 @@ horizonSnapshots quarters =
     ++ nub [(source, hqSeason q, UseHistorical) | q <- quarters, ProjectedFrom source <- [hqBasis q]]
 
 renderQuarter :: HorizonQuarter -> Text
-renderQuarter q = unTerm (hqTerm q) <> case hqBasis q of
-  PublishedSnapshot -> " (published snapshot)"
+renderQuarter = renderQuarterRead (const Nothing)
+
+-- | 'renderQuarter', with what is known of each published quarter's reading (live or saved, and how
+-- old) said in place of the bare word.
+renderQuarterRead :: (TermId -> Maybe Text) -> HorizonQuarter -> Text
+renderQuarterRead reading q = unTerm (hqTerm q) <> case hqBasis q of
+  PublishedSnapshot -> maybe " (published snapshot)" (\r -> " (published schedule: " <> r <> ")") (reading (hqTerm q))
   ProjectedFrom source ->
     " (projected: the course list of " <> unTerm source <> ", with no sections, seats or meeting times)"
   NoSeasonSnapshot ->
