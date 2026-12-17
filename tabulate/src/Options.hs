@@ -9,6 +9,9 @@
 --
 -- A section is compared with the sections already chosen and the avoided windows, never with the other
 -- sections listed: two options of one answer may clash with each other.
+--
+-- A registered section fills the slots "Planner" credits it with, and a slot it covers needs nothing
+-- added: it is said to be covered, and its sections are listed only when the slot is asked for by id.
 module Options
   ( OptionsQuery (..)
   , OptionsResult (..)
@@ -48,9 +51,10 @@ import Data.Text (Text)
 
 import Commitment (Committed (..), Standing (..))
 import Plan.Adapt (isDualEnrollmentSection)
+import Planner (Config (..), Fill (..), SlotInst (..), heldFills)
 import PlanReport (fmtU)
 import Prereq (PrereqStatus (..), prereqStatus)
-import Requirements (Slot (..))
+import Requirements (Prefs, Slot (..))
 import Schedule
 
 -- Query ------------------------------------------------------------------------------------------------
@@ -64,6 +68,7 @@ data TimeWindow = TimeWindow
 
 data OptionsQuery = OptionsQuery
   { oqSlots           :: [Slot]           -- requirement slots still unmet
+  , oqPrefs           :: Prefs            -- the planner's, for which slots a registered section fills
   , oqHeld            :: S.Set String     -- course codes held now, for prerequisites
   , oqOfferings       :: [Offering]       -- the one term's schedule
   , oqChosen          :: [Committed]      -- sections already chosen; either standing keeps its times busy
@@ -189,6 +194,7 @@ data SlotOptions = SlotOptions
   { soId             :: String
   , soLabel          :: String
   , soCount          :: Int                -- courses the slot still needs
+  , soCovered        :: [Chosen]           -- registered sections that fill it, one for each course they supply
   , soCourses        :: [CourseOptions]
   , soDualEnrollment :: Int                -- high-school sections left out, counted and not listed
   } deriving (Eq, Show)
@@ -205,33 +211,6 @@ data OptionsResult = OptionsResult
   , orUnknownSlots         :: [String]     -- asked ids that are not among the unmet slots
   , orSlots                :: [SlotOptions]
   } deriving (Eq, Show)
-
-data SeatFigures = SeatFigures
-  { sfOpen         :: Int
-  , sfCapacity     :: Int
-  , sfWaitOpen     :: Int
-  , sfWaitCapacity :: Int
-  } deriving (Eq, Show)
-
--- | "3 of 40 seats open; 10 of 10 waitlist seats open" as numbers. A count may be negative: the
--- schedule prints an over-enrolled section as "-1 of 40".
-seatFigures :: String -> Maybe SeatFigures
-seatFigures s = case break (== ';') s of
-  (seats, _ : waitlist) -> do
-    (a, b) <- figures "seats" seats
-    (c, d) <- figures "waitlist" waitlist
-    Just (SeatFigures a b c d)
-  _ -> Nothing
-  where
-    figures :: String -> String -> Maybe (Int, Int)
-    figures kind part = case words part of
-      a : "of" : b : k : _ | k == kind -> (,) <$> int a <*> int b
-      _ -> Nothing
-    int w = case w of
-      '-' : ds | isNumber ds -> Just (negate (read ds))
-      ds | isNumber ds -> Just (read ds)
-      _ -> Nothing
-    isNumber ds = not (null ds) && all isDigit ds
 
 -- Finding ----------------------------------------------------------------------------------------------
 
@@ -260,11 +239,18 @@ findOptions q = OptionsResult
     busy = [(AgainstSection (chosen c), cdSection c) | c <- oqChosen q]
       ++ [(AgainstWindow w, windowSection w) | w <- oqAvoid q]
     dual = isDualEnrollmentSection (oqHighSchoolRooms q)
+    -- (slot id, the registered section that fills one of its courses), as the planner credits them
+    covering =
+      [ (slId (siSlot (fiSlot f)), c)
+      | f <- heldFills Config { cfgSlots = oqSlots q, cfgPrefs = oqPrefs q, cfgHeld = oqHeld q
+                              , cfgOfferings = [[]], cfgCommitted = [(0, c) | c <- oqChosen q] }
+      , c <- take 1 [chosen c | c <- oqChosen q, cdStanding c == Registered, ofId (cdOffer c) == fiCourse f] ]
 
     slotOptions s = SlotOptions
       { soId = slId s
       , soLabel = slLabel s
       , soCount = slCount s
+      , soCovered = [c | (i, c) <- covering, i == slId s]
       , soCourses = [courseOptions (slId s) o | o <- matching, not (all dual (ofSections o))]
       , soDualEnrollment = length [() | o <- matching, sec <- ofSections o, dual sec]
       }
@@ -333,6 +319,14 @@ fullSections s =
 
 optionCount :: SlotOptions -> Int
 optionCount = sum . map (length . coOptions) . soCourses
+
+-- | The courses a slot needs beyond the registered sections that fill it.
+stillNeeded :: SlotOptions -> Int
+stillNeeded s = max 0 (soCount s - length (soCovered s))
+
+-- | A slot the registered sections fill by themselves: nothing has to be added for it.
+isCovered :: SlotOptions -> Bool
+isCovered s = stillNeeded s == 0 && not (null (soCovered s))
 
 -- Words ------------------------------------------------------------------------------------------------
 
@@ -462,15 +456,26 @@ renderWith detail r = unlines $
     slotLines s =
       [ ""
       , "-- " ++ soId s ++ (if soLabel s `elem` ["", soId s] then "" else "  " ++ soLabel s)
-          ++ " (needs " ++ show (soCount s) ++ "; " ++ count (length (filter (not . null . coOptions) (soCourses s))) "course" "courses"
-          ++ ", " ++ count (optionCount s) "section" "sections" ++ " could be added)"
+          ++ " (needs " ++ show (soCount s) ++ coverage s
+          ++ (if hidden s then "" else "; " ++ count (length (filter (not . null . coOptions) (soCourses s))) "course" "courses"
+                ++ ", " ++ count (optionCount s) "section" "sections" ++ " could be added")
+          ++ ")"
       ]
-      ++ noOption s
-      ++ (case detail of
-            Full -> concatMap courseLines (soCourses s)
-            Outline -> concatMap outlineCourse (filter (not . null . coOptions) (soCourses s)) ++ notAvailable s)
-      ++ [ "   " ++ count (soDualEnrollment s) "high-school dual-enrollment section" "high-school dual-enrollment sections" ++ " left out"
-         | soDualEnrollment s > 0 ]
+      ++ [ "   " ++ chCourse c ++ "  CRN " ++ chCrn c ++ "  registered: fills this slot if it is passed" | c <- soCovered s ]
+      ++ (if hidden s then [] else
+            noOption s
+              ++ (case detail of
+                    Full -> concatMap courseLines (soCourses s)
+                    Outline -> concatMap outlineCourse (filter (not . null . coOptions) (soCourses s)) ++ notAvailable s)
+              ++ [ "   " ++ count (soDualEnrollment s) "high-school dual-enrollment section" "high-school dual-enrollment sections" ++ " left out"
+                 | soDualEnrollment s > 0 ])
+
+    -- a covered slot needs nothing added, so the outline does not list what could be
+    hidden s = detail == Outline && isCovered s
+    coverage s
+      | null (soCovered s) = ""
+      | isCovered s = "; covered by what is registered"
+      | otherwise = ", " ++ show (stillNeeded s) ++ " more beyond what is registered"
 
     noOption s
       | optionCount s > 0 = []
@@ -561,6 +566,8 @@ valueWith detail r = object
       [ "id" .= soId s
       , "label" .= soLabel s
       , "needed" .= soCount s
+      , "covered_by" .= map chosenValue (soCovered s)
+      , "still_needed" .= stillNeeded s
       , "counts" .= object
           [ "courses" .= length (soCourses s)
           , "options" .= optionCount s
@@ -570,7 +577,8 @@ valueWith detail r = object
       , "excluded_by_reason" .= object [ Key.fromString code .= n | (code, n) <- reasonCounts (soCourses s) ]
       , "courses" .= map courseValue (case detail of
           Full -> soCourses s
-          Outline -> filter (not . null . coOptions) (soCourses s))
+          Outline | isCovered s -> []
+                  | otherwise -> filter (not . null . coOptions) (soCourses s))
       ]
       ++ [ "full_sections" .= [object (("course" .= course) : sectionFields sec) | (course, sec) <- fullSections s]
          | optionCount s == 0 ]
