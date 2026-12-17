@@ -1,28 +1,37 @@
 {-# LANGUAGE OverloadedStrings #-}
--- | Snapshot Foothill's official searchable class schedule (server-rendered HTML) to JSON.
+-- | Read Foothill's official searchable class schedule (server-rendered HTML): to a JSON snapshot kept
+-- with the data files, or straight to a 'TermSchedule' for a caller that wants today's seats.
 --
 -- Source: https://www.foothill.edu/schedule/?dept=every&Quarter=<term>   (term like 2027W, 2027S, 2026F)
--- The output shape is what "Schedule.loadSchedule" reads. The snapshot is rejected unless the number of
--- sections parsed equals the "N classes scheduled" the page itself declares.
+-- The snapshot's shape is what "Schedule.loadTermSchedule" reads, and a live reading is that same
+-- document decoded in memory, so the two cannot come to mean different things. A page is rejected
+-- unless the number of sections parsed equals the "N classes scheduled" the page itself declares.
 module Ingest.Schedule
   ( RawCourse (..)
   , RawSection (..)
   , RawMeeting (..)
   , parseSchedule
+  , parseSchedulePage
   , scheduleUrl
   , ingestSchedule
+  , readSchedulePage
+  , fetchLiveSchedule
+  , liveLimits
   ) where
 
-import Data.Aeson (ToJSON (..), object, (.=), encode)
+import qualified Control.Exception as E
+import Data.Aeson (Result (..), ToJSON (..), Value, fromJSON, object, (.=), encode)
 import qualified Data.ByteString.Lazy as BL
 import Data.Char (isAlphaNum, isDigit, isUpper)
 import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe, mapMaybe)
-import Data.Time (defaultTimeLocale, formatTime, getCurrentTime)
+import qualified Data.Text as T
+import Data.Time (UTCTime, defaultTimeLocale, formatTime, getCurrentTime)
 import Text.HTML.TagSoup
 
 import Ingest.Html
 import Ingest.Http
+import Schedule (Basis (..), TermSchedule (..))
 
 data RawMeeting = RawMeeting { rmType, rmRoom, rmWhen, rmInstructor :: String }
 data RawSection = RawSection
@@ -143,31 +152,94 @@ parseCourse chunk = do
 
 -- | Courses plus the section count the page declares.
 parseSchedule :: String -> ([RawCourse], Maybe Int)
-parseSchedule page = (mapMaybe parseCourse (splitBefore (isOpenCls "div" "fh_sched-course") tags), declared)
+parseSchedule = parseSchedulePage . T.pack
+
+-- | 'parseSchedule' over the page as it arrives. A term's page is some seven megabytes of HTML: its tags
+-- are kept as 'T.Text' and turned to 'String' one course at a time, which is what lets a small server
+-- read it (as 'String' tags the same page takes close to two gigabytes).
+parseSchedulePage :: T.Text -> ([RawCourse], Maybe Int)
+parseSchedulePage page = (mapMaybe course (courseChunks listing), declared)
   where
-    tags = parsePage page
-    declared = case mapMaybe count (pageTexts tags) of
+    -- the count is printed above the first course; looked for there only, so that nothing holds the
+    -- start of the tag list while the courses are read off it
+    (preamble, listing) = break isCourse (parsePageText page)
+    -- every field read before the next course is looked at: an unread field holds its whole chunk of the page
+    course chunk = case parseCourse (asStrings chunk) of
+      Just c | length (concat (courseStrings c)) >= 0 -> Just c
+      _ -> Nothing
+    courseChunks ts = case dropWhile (not . isCourse) ts of
+      [] -> []
+      t : rest -> let (body, more) = break isCourse rest in (t : body) : courseChunks more
+    isCourse t = isTagOpenName "div" t && hasClass "fh_sched-course" (fmap T.unpack t)
+    declared = case mapMaybe count [t | TagText t <- preamble] of
       n : _ -> Just n
       [] -> Nothing
-    count t = case words t of
-      [n, "classes", "scheduled"] | all isDigit n -> Just (read n)
+    count t = case T.words t of
+      [n, "classes", "scheduled"] | T.all isDigit n, not (T.null n) -> Just (read (T.unpack n))
       _ -> Nothing
+
+-- | Every string a course carries, its sections' and meetings' included.
+courseStrings :: RawCourse -> [String]
+courseStrings c =
+  [rcId c, rcTitle c, rcUnits c, rcPrereq c, rcCoreq c, rcAdvisory c, rcGe c, rcTransfer c]
+    ++ concat [ [rsSection s, rsCrn s, rsDates s, rsStatus s, rsSeats s, rsModality s]
+                  ++ concat [[rmType m, rmRoom m, rmWhen m, rmInstructor m] | m <- rsMeetings s]
+              | s <- rcSections c ]
+
+-- | The snapshot document for one page: what is written to disk, and what a live reading is decoded from.
+-- 'Left' unless the sections parsed equal the count the page itself declares, so a page that changed
+-- shape, or is not a schedule at all, is never mistaken for a term with fewer classes. The reason
+-- carries counts only, never page text.
+snapshotDocument :: String -> String -> UTCTime -> T.Text -> Either String (Value, String)
+snapshotDocument term src now page = case declared of
+  Nothing -> Left "the page does not say how many classes are scheduled"
+  Just d | d /= nSections -> Left ("parsed " ++ show nSections ++ " sections but the page declares " ++ show d)
+  Just _ -> Right (doc, summary)
+  where
+    (courses, declared) = parseSchedulePage page
+    nSections = sum (map (length . rcSections) courses)
+    summary = term ++ ": page says " ++ maybe "?" show declared ++ " classes scheduled; parsed "
+      ++ show (length courses) ++ " courses, " ++ show nSections ++ " sections"
+    doc = object
+      [ "term" .= term
+      , "fetched" .= formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00" now
+      , "source" .= src
+      , "courses" .= courses ]
 
 -- | Fetch (or read) one term and write the snapshot. Fails unless parsed sections equal the page's own count.
 ingestSchedule :: String -> FilePath -> Maybe String -> IO ()
 ingestSchedule term out override = do
   let src = fromMaybe (scheduleUrl term) override
-  page <- fetchText src
-  let (courses, declared) = parseSchedule page
-      nSections = sum (map (length . rcSections) courses)
-  putStrLn (term ++ ": page says " ++ maybe "?" show declared ++ " classes scheduled; parsed "
-            ++ show (length courses) ++ " courses, " ++ show nSections ++ " sections")
-  case declared of
-    Just d | d /= nSections -> fail ("parsed " ++ show nSections ++ " sections but page declares " ++ show d)
-    _ -> pure ()
+  page <- fetchPage patient src
   now <- getCurrentTime
-  BL.writeFile out (encode (object
-    [ "term" .= term
-    , "fetched" .= formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S+00:00" now
-    , "source" .= src
-    , "courses" .= courses ]))
+  case snapshotDocument term src now page of
+    Left why -> fail why
+    Right (doc, summary) -> putStrLn summary >> BL.writeFile out (encode doc)
+
+-- | One term's schedule page, read at @now@ from @src@, as a 'Live' reading.
+readSchedulePage :: String -> String -> UTCTime -> T.Text -> Either String TermSchedule
+readSchedulePage term src now page = do
+  (doc, _) <- snapshotDocument term src now page
+  case fromJSON doc of
+    Error why -> Left why
+    Success schedule -> Right schedule { tsBasis = Live }
+
+-- | The limits of a reading made while a person waits: fifteen seconds for the college to answer, and
+-- four times the size its largest term page has been.
+liveLimits :: Limits
+liveLimits = Limits 15 (32 * 1024 * 1024)
+
+-- | Today's schedule for a term, from the college's own page. Never throws: a page that cannot be had
+-- or read is a reason, and the reason says nothing of who asked.
+fetchLiveSchedule :: String -> IO (Either String TermSchedule)
+fetchLiveSchedule term = do
+  let src = scheduleUrl term
+  -- read to the end here, inside the catch: nothing of the page outlives this call but the schedule
+  outcome <- E.try $ do
+    page <- fetchPage liveLimits src
+    now <- getCurrentTime
+    E.evaluate (readSchedulePage term src now page)
+  pure $ case outcome of
+    Left e -> Left ("the college's schedule page could not be fetched (" ++ failureReason e ++ ")")
+    Right (Left why) -> Left ("the college's schedule page could not be read (" ++ why ++ ")")
+    Right (Right schedule) -> Right schedule

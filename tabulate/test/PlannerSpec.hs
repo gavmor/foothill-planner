@@ -11,7 +11,7 @@ import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
 
 import Commitment
 import Planner
-import PlanReport (World (..), loadWorld, passingCodes, programSlots, renderPlan, scenario)
+import PlanReport (World (..), loadWorld, passingCodes, programSlots, renderPlan, scenario, termNamed)
 import Prereq
 import Requirements
 import Schedule
@@ -215,12 +215,12 @@ plannerTests = testGroup "schedule logic"
             (sort [(slId (siSlot (fiSlot f)), fiCourse f) | f <- plFills p])
       , testCase "the rendered plan states units with and without the waitlist, and where that passes the cap" $ do
           let p = plan (Config heldSlots prefs { pMaxUnits = 10 } S.empty [heldTerm] (holding heldTerm))
-              text = renderPlan 10 ["Winter"] p
+              text = renderPlan 10 [termNamed "Winter"] p
           assertBool text ("-- Winter (9 units; 14 if the waitlisted seat opens)" `isInfixOf` text)
           assertBool text ("R 1  R 1  [5u]  r  CRN 100  REGISTERED, kept as stated" `isInfixOf` text)
           assertBool text ("WAITLISTED, counted in nothing above: W 1" `isInfixOf` text)
           assertBool text ("! if the waitlisted seat opens this term carries 14 units, over the cap of 10" `isInfixOf` text)
-          assertBool text ("the snapshot's, not the live schedule's" `isInfixOf` text)
+          assertBool text ("their times, seats and status are that reading's" `isInfixOf` text)
       , testCase "a waitlisted course is not planned again in its own term, in any section" $ do
           let other = (section "w-other" full [meeting "L" "F 1:00 PM-3:00 PM"]) { secCrn = "201" }
               term = [o { ofSections = ofSections o ++ [other | ofId o == "W 1"] } | o <- heldTerm]
@@ -234,7 +234,7 @@ plannerTests = testGroup "schedule logic"
           assertEqual "picks" [("ENGR 11", "500")] [(ofId (pkOffer k), secCrn (pkSection k)) | k <- plPicks p]
           assertEqual "status" [PrUnmet ["MATH 1B"]] (map pkStatus (plPicks p))
           assertEqual "fills" ["e"] [slId (siSlot (fiSlot f)) | f <- plFills p]
-          assertBool (renderPlan 12 ["Winter"] p) ("prerequisite: NOT SHOWN AS MET" `isInfixOf` renderPlan 12 ["Winter"] p)
+          assertBool (renderPlan 12 [termNamed "Winter"] p) ("prerequisite: NOT SHOWN AS MET" `isInfixOf` renderPlan 12 [termNamed "Winter"] p)
       , testCase "a second way into a course the registration already opens is not added beside it" $ do
           -- MATH 47 and MATH 48C each open MATH 1A and each meet area 2; registered in one, the other earns nothing
           let w = [ offering "MATH 48C" 5 "" [(section "c" full [meeting "L" "TTh 1:30 PM-3:45 PM"]) { secCrn = "700" }]

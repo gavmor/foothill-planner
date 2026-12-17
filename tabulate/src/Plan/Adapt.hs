@@ -40,7 +40,7 @@ module Plan.Adapt
   , AliasTable, emptyAliases, aliasTable
   , ApplicabilitySource (..), unknownApplicabilitySource
     -- * Inputs and results
-  , SnapshotUse (..), ScheduleInput (..), SlotSource (..), TranscriptInput (..), AssumptionSource (..)
+  , SnapshotUse (..), ScheduleInput (..), scheduleInput, SlotSource (..), TranscriptInput (..), AssumptionSource (..)
   , AdaptInput (..), Adapted (..), TranscriptRow (..), AdaptedAssumptions (..)
   , AdaptDiagnostic (..), SnapshotField (..), diagnosticName
   , adaptAll
@@ -117,6 +117,14 @@ data ScheduleInput = ScheduleInput
   , siSource :: FilePath
   , siOfferings :: [Sch.Offering]
   }
+
+-- | A schedule input from a reading of a term. Its provenance names the college's page for a live
+-- reading and the snapshot file for a saved one, so a fact traced to its source says which it was.
+scheduleInput :: TermId -> Season -> SnapshotUse -> FilePath -> Sch.TermSchedule -> ScheduleInput
+scheduleInput term season use file reading = ScheduleInput term season use source (Sch.tsOfferings reading)
+  where source = case Sch.tsBasis reading of
+          Sch.Live -> "live reading of " ++ Sch.tsSource reading
+          Sch.Saved _ -> file
 
 data SlotSource = SlotSource { slotSourcePath :: FilePath, slotSourceSlots :: [R.Slot] }
 

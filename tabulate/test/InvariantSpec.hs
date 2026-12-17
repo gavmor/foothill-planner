@@ -30,7 +30,7 @@ import System.IO.Unsafe (unsafePerformIO)
 import Test.Tasty (TestTree, testGroup, withResource)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase)
 
-import PlanReport (World (..), horizonTermsFor, loadWorld, programSlots, renderPlan, scenario)
+import PlanReport (World (..), horizonTermsFor, loadWorld, programSlots, renderPlan, scenario, termNamed)
 import Planner
 import Prereq (PrereqStatus (..), codesIn, prereqStatus)
 import Programs (ProgramRef (..), Readable (..), catalogPrograms, programsDir, readablePrograms)
@@ -355,7 +355,7 @@ unitTotals ca = problems (shape ++ perTerm ++ declared)
 noTimeConflicts :: Case -> Assertion
 noTimeConflicts ca = problems (concatMap perTerm [0 .. terms ca - 1] ++ concatMap noted (plPicks (caPlan ca)))
   where
-    rendered = renderPlan (pMaxUnits (wPrefs (caWorld ca))) (wTermNames (caWorld ca)) (caPlan ca)
+    rendered = renderPlan (pMaxUnits (wPrefs (caWorld ca))) (map termNamed (wTermNames (caWorld ca))) (caPlan ca)
     perTerm t = concat
       [ [ "term " ++ show t ++ ": " ++ label a ++ " and " ++ label b ++ " collide"
         | clashesRaw (pkSection a) (pkSection b) ]

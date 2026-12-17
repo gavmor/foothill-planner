@@ -2,6 +2,8 @@
 module Ingest.Html
   ( clean
   , parsePage
+  , parsePageText
+  , asStrings
   , textOf
   , splitBefore
   , hasClass
@@ -12,6 +14,7 @@ module Ingest.Html
   ) where
 
 import Data.Char (isSpace)
+import qualified Data.Text as T
 import Text.HTML.TagSoup
 
 -- | Collapse whitespace (including non-breaking spaces) and trim.
@@ -27,6 +30,31 @@ parsePage = dropScripts . parseTags
     dropScripts [] = []
     isCloseScript (TagClose "script") = True
     isCloseScript _ = False
+
+-- | 'parsePage' for a large page: the tags hold 'T.Text', a fortieth of what the same tags hold as
+-- 'String'. The helpers below read 'String' tags; give them one element at a time through 'asStrings'.
+--
+-- Each tag is read in full as the list reaches it. TagSoup builds a tag's text lazily from a
+-- per-character stream, and a tag nobody has looked inside keeps its stretch of that stream: a hundred
+-- bytes for every character of the page, close to a gigabyte for a term's schedule.
+parsePageText :: T.Text -> [Tag T.Text]
+parsePageText = dropScripts . foldr (\t rest -> settled t `seq` (t : rest)) [] . parseTags
+  where
+    settled t = case t of
+      TagOpen name attrs -> name `seq` foldr (\(k, v) done -> k `seq` v `seq` done) () attrs
+      TagClose name -> name `seq` ()
+      TagText text -> text `seq` ()
+      TagComment text -> text `seq` ()
+      TagWarning text -> text `seq` ()
+      TagPosition row col -> row `seq` col `seq` ()
+    script = T.pack "script"
+    dropScripts (t : rest)
+      | isTagOpenName script t = dropScripts (drop 1 (dropWhile (not . isTagCloseName script) rest))
+      | otherwise = t : dropScripts rest
+    dropScripts [] = []
+
+asStrings :: [Tag T.Text] -> [Tag String]
+asStrings = map (fmap T.unpack)
 
 -- | Text content of a tag run, tags acting as separators, whitespace collapsed.
 textOf :: [Tag String] -> String
